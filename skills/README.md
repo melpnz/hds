@@ -5,12 +5,15 @@
 | Навык | Для чего | Вход |
 |---|---|---|
 | habr-design-review | Дизайн-ревью макета и сайта либо стенда и прода, состояния, адаптив, интерактивный отчёт | [SKILL.md](habr-design-review/SKILL.md) · [изменения](habr-design-review/CHANGELOG.md) |
+| habr-design-polish | Доводка существующего интерфейса без редизайна: отступы, типографика, цвет, состояния, адаптив; правки только по плану, подтверждённому пользователем | [SKILL.md](habr-design-polish/SKILL.md) · [изменения](habr-design-polish/CHANGELOG.md) |
 
 Постоянная ссылка на актуальную версию:
 https://github.com/melpnz/hds/tree/main/skills/habr-design-review
 
 Ссылка на инструкцию для агента:
 https://github.com/melpnz/hds/blob/main/skills/habr-design-review/SKILL.md
+
+habr-design-polish: https://github.com/melpnz/hds/tree/main/skills/habr-design-polish · [SKILL.md](https://github.com/melpnz/hds/blob/main/skills/habr-design-polish/SKILL.md). Зависимостей npm нет; для визуальной проверки нужен любой браузерный инструмент агента.
 
 ## Как начать
 
@@ -28,4 +31,4 @@ https://github.com/melpnz/hds/blob/main/skills/habr-design-review/SKILL.md
 
 ## Предложения и сопровождение
 
-Автор habr-design-review — **Stepan Voevodin**. Предложения присылайте отчётом: версия, проблема, пример, ожидаемое поведение и желаемая правка. Использование скилла и установка официального обновления не передают право изменять официальный исходник. Порядок выпуска для сопровождающего — [AGENTS.md](AGENTS.md).
+Автор habr-design-review и habr-design-polish — **Stepan Voevodin**. Предложения присылайте отчётом: версия, проблема, пример, ожидаемое поведение и желаемая правка. Использование скилла и установка официального обновления не передают право изменять официальный исходник. Порядок выпуска для сопровождающего — [AGENTS.md](AGENTS.md).
