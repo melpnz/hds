@@ -39,8 +39,13 @@
 // Если шаг упал, состояние помечается «НЕ ДОСТИГНУТО» (stepErrors в json) — такие снимки не сравнивать.
 import { chromium } from 'playwright';
 import { captureDetails } from './capture-details.mjs';
+import {captureAccess} from './access-lib.mjs';
+import {installDelay,observeState,cropCaptureData,waitForState} from './state-capture.mjs';
+import {parseJSON,readJSON} from './json-io.mjs';
+import {readScope,sourceScope} from './review-scope.mjs';
+import {observeAssertions} from './control-assertions.mjs';
 import fs from 'node:fs/promises';
-import { statSync, readFileSync } from 'node:fs';
+import { statSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +58,9 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 const pos = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const url = args.url || pos[0], outDir = args.out || pos[1];
 if (!url || !outDir) { console.error('usage: capture.mjs --url <url> --out <dir> [--widths 1024,744,320] [--scenario file] [--auth auth.json] [--prefix page]'); process.exit(1); }
+const scopeRun=args['scope-run']||path.dirname(path.resolve(outDir));
+const scopeSourceName=args['scope-source']||(['prod','stand'].includes(path.basename(outDir))?path.basename(outDir):'page');
+const scopeSelectors=sourceScope(readScope(scopeRun),scopeSourceName)||[];
 // Профиль сайта: profiles/<домен>.json в папке скилла (или --profile <файл>). Даёт значения флагов по умолчанию
 // ({"args": {"block-analytics": true, "max-height": 4500}}) и сценарий состояний ({"scenario": {...}}).
 // Флаги из командной строки важнее профиля; --no-profile — не применять.
@@ -64,15 +72,15 @@ if (!args['no-profile']) {
   const parts = host.split('.'), cands = parts.map((_, i) => parts.slice(i).join('.')).filter(h => h.includes('.'));
   const found = cands.map(h => path.join(skillDir, 'profiles', h + '.json')).find(f => { try { return statSync(f).isFile(); } catch { return false; } });
   const pf = typeof args.profile === 'string' ? args.profile : found || path.join(skillDir, 'profiles', host + '.json');
-  try { profile = JSON.parse(await fs.readFile(pf, 'utf8')); console.log(`профиль: ${path.basename(pf)}${profile.notes ? ' — ' + profile.notes : ''}`); }
+  try { profile = parseJSON(await fs.readFile(pf, 'utf8')); console.log(`профиль: ${path.basename(pf)}${profile.notes ? ' — ' + profile.notes : ''}`); }
   catch (e) { if (typeof args.profile === 'string') throw new Error(`Не прочитан профиль ${pf}: ${e.message}`); }
   for (const [k, v] of Object.entries(profile?.args || {})) if (!(k in args)) args[k] = v;
 }
 const widths = String(args.widths || (args.url ? '1024,744,320' : pos[2] || '1024,744,320')).split(',').map(Number);
 const prefix = args.prefix || 'page';
 // --measure <json>: [{ sel, props: [...] }] — что замерить для перепроверки (пишет recheck.mjs plan)
-const MEASURE = args.measure ? JSON.parse(readFileSync(args.measure, 'utf8')) : null;
-const scenario = args.scenario ? JSON.parse(await fs.readFile(args.scenario, 'utf8')) : (profile?.scenario || {});
+const MEASURE = args.measure ? readJSON(args.measure) : null;
+const scenario = args.scenario ? readJSON(args.scenario) : (profile?.scenario || {});
 // remove/hide/css из профиля сайта действуют и со своим сценарием (глобальный баннер стенда, виджеты)
 if (args.scenario && profile?.scenario) for (const k of ['remove', 'hide']) if (profile.scenario[k]?.length) scenario[k] = [...new Set([...(profile.scenario[k]), ...(scenario[k] || [])])];
 if (args.scenario && profile?.scenario?.css) scenario.css = profile.scenario.css + (scenario.css || '');
@@ -80,6 +88,9 @@ if (args.scenario && profile?.scenario?.css) scenario.css = profile.scenario.css
 if (args.states && scenario.states) scenario.states = scenario.states.filter(s => String(args.states).split(',').includes(s.name));
 const states = scenario.states?.length ? scenario.states : [{ name: 'default' }];
 await fs.mkdir(outDir, { recursive: true });
+if(args.username||args.password||profile?.httpCredentials||profile?.username||profile?.password)throw Error('Keep credentials out of arguments and profiles; use --http-credentials-file');
+const access=captureAccess({mode:args.access||'public',credentialsFile:args['http-credentials-file'],url,skillDir,outDir});
+if(args.cdp&&access.mode==='basic')throw Error('Basic credentials require a separate browser context; use Cisco or existing login with CDP');
 
 const KEEP = ['color', 'background-color', 'background-image', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing',
   'border-top-width', 'border-top-color', 'border-top-style', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-radius', 'box-shadow', 'opacity',
@@ -93,6 +104,7 @@ async function click(loc) {
   try { await loc.click({ timeout: 5000 }); } catch { await loc.click({ timeout: 5000, force: true }); }
 }
 async function runStep(page, s) {
+  if(s.readyWhen)await waitForState(page,s.readyWhen);
   // trial: true — пробный клик (проверить, что элемент есть и кликабелен) без действия: перед разовыми действиями
   if (s.click && s.trial) await vis(page, s.click).click({ trial: true, timeout: 10000 });
   else if (s.click) await click(vis(page, s.click));
@@ -101,12 +113,16 @@ async function runStep(page, s) {
   else if (s.type) { await click(vis(page, s.type[0])); await page.keyboard.type(s.type[1], { delay: 40 }); }
   else if (s.press) await vis(page, s.press[0]).press(s.press[1], { timeout: 10000 });
   else if (s.hover) await vis(page, s.hover).hover({ timeout: 10000 });
+  else if (s.focus) await vis(page,s.focus).focus({timeout:10000});
+  else if (s.check) await vis(page,s.check[0]).setChecked(s.check[1],{timeout:10000});
+  else if (s.resize) { if(!Number.isInteger(s.resize.width)||!Number.isInteger(s.resize.height)||s.resize.width<200||s.resize.height<100)throw Error('resize requires width >= 200 and height >= 100'); await page.setViewportSize(s.resize); await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))); }
   else if (s.scroll !== undefined) await page.evaluate(y => window.scrollTo(0, y), s.scroll);
   else if (s.wait) await page.waitForTimeout(s.wait);
   // страница может грузиться 30–45 с (плашка появляется с задержкой) — у шага свой timeout, по умолчанию 15 с
   else if (s.waitFor) await page.locator(s.waitFor).first().waitFor({ timeout: s.timeout || 15000 });
   else if (s.goto) await page.goto(s.goto, { waitUntil: 'load', timeout: 60000 });
   else if (s.css) await page.addStyleTag({ content: s.css });
+  if(s.expect)await waitForState(page,s.expect);
 }
 
 // Отладка: DR_SKIP=scrollpass,style,finish,hidefixed — пропустить шаги съёмки, чтобы найти, какой из них ломает страницу.
@@ -132,6 +148,7 @@ for (const state of states) {
     const context = cdp ? browser.contexts()[0] : await browser.newContext({
       viewport: { width, height: vh(width) }, deviceScaleFactor: 1, locale: 'ru-RU',
       ...(args.auth ? { storageState: args.auth } : {}),
+      ...access.contextOptions,
     });
     // cookie запуска + cookie состояния (варианты A/B одним запуском: состояние = группа)
     const cks = [...baseCookies, ...Object.entries(state.cookies || {})];
@@ -166,11 +183,15 @@ for (const state of states) {
       }
     }
     await page.waitForTimeout(2000);
+    const responseStatus=await page.evaluate(()=>performance.getEntriesByType('navigation')[0]?.responseStatus||null);
+    if(responseStatus===401||responseStatus===403)throw Error(`Access denied (${responseStatus}); check Cisco or the separately supplied credentials`);
     // Проверка входа: селектор, который есть только у вошедшего (аватар, меню профиля) — --auth-marker или authMarker профиля.
     // Без входа снимать закрытую зону бессмысленно: страница будет «для гостя».
     const authMarker = typeof args['auth-marker'] === 'string' ? args['auth-marker'] : profile?.authMarker;
+    let accessVerified=true;
     if (authMarker && (args.cdp || args.auth || args['auth-marker'])) {
       const n = await page.locator(authMarker).count().catch(() => 0);
+      accessVerified=n>0;
       if (!n) console.error(`⚠ [${state.name} ${width}] похоже, вход не выполнен: на странице нет «${authMarker}». Войдите в открытом окне браузера и повторите съёмку.`);
     }
     // Прокручиваем, чтобы догрузились ленивые картинки, и возвращаемся наверх.
@@ -194,7 +215,14 @@ for (const state of states) {
     // remove — убрать из потока (реклама, промо-баннеры, cookie-плашки, которых нет в макете): место не остаётся.
     if (scenario.remove?.length) await page.addStyleTag({ content: scenario.remove.join(',') + '{display:none!important}' });
     const stepErrors = [];
+    if(!accessVerified)stepErrors.push('Не подтверждён вход требуемого пользователя');
+    const captureMode=state.capture?.mode||(state.fullPage===false?'viewport':'page');
+    if(!['page','viewport','element'].includes(captureMode))throw Error('capture.mode must be page, viewport or element');
+    if(state.requestDelay&&captureMode==='page')throw Error('Transient requestDelay states need viewport/element capture to avoid losing the state while stitching');
+    if(state.capture?.selector&&await vis(page,state.capture.selector).isVisible().catch(()=>false))await vis(page,state.capture.selector).scrollIntoViewIfNeeded();
+    const delay=installDelay(page,state.requestDelay,new URL(url).origin);if(delay.setup)await delay.setup();
     for (const s of state.steps || []) {
+      if(stepErrors.length)break;
       if (s.widths && !s.widths.includes(width)) continue;
       log('шаг ' + JSON.stringify(s));
       try { await runStep(page, s); } catch (e) {
@@ -205,8 +233,22 @@ for (const state of states) {
         break; // состояние не достигнуто — дальше шаги бессмысленны
       }
     }
-    await page.waitForTimeout(state.settle ?? 500);
-    const fullPage = state.fullPage !== false;
+    if(state.reachedWhen){try{await waitForState(page,state.reachedWhen)}catch(e){stepErrors.push(e.message)}}
+    if(state.snapshotWhen){try{await page.locator(state.snapshotWhen).first().waitFor({state:'visible',timeout:state.timeout||10000})}catch{stepErrors.push('snapshotWhen: требуемое состояние не достигнуто')}}
+    if(state.capture?.selector&&await vis(page,state.capture.selector).isVisible().catch(()=>false))await vis(page,state.capture.selector).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(state.settle ?? (state.requestDelay?0:500));
+    const finalViewport=page.viewportSize();
+    if(finalViewport.width!==width)throw Error('The final resize width must match --widths; use a separate state for each transition endpoint');
+    if(captureMode==='page'&&(state.steps||[]).some(s=>s.resize))throw Error('Resize transitions require viewport/element capture');
+    const fullPage = captureMode==='page';
+    let captureClip=null;
+    if(captureMode==='element'){
+      if(!state.capture?.selector)throw Error('Element capture requires a selector');
+      const r=await vis(page,state.capture.selector).boundingBox(),padding=Number(state.capture.padding??20),v=page.viewportSize();
+      if(!r||r.y<0||r.y+r.height>v.height||r.x<0||r.x+r.width>v.width)throw Error('Element is not fully in the viewport; use viewport mode or a larger viewport');
+      const x=Math.max(0,Math.floor(r.x-padding)),y=Math.max(0,Math.floor(r.y-padding));
+      captureClip={x,y,width:Math.min(v.width-x,Math.ceil(r.x+r.width+padding)-x),height:Math.min(v.height-y,Math.ceil(r.y+r.height+padding)-y)};
+    }
     // --freeze: «приземлить» fixed/sticky (fixed → absolute, sticky → relative) — только если они всё же рисуются
     // не на месте. По умолчанию не нужно: настоящая причина «пустых сайдбаров» — предел высоты снимка (см. ниже).
     // Плашки, закреплённые внизу экрана (реклама, чаты, cookie), на полноразмерном снимке висят посреди страницы
@@ -319,7 +361,7 @@ for (const state of states) {
         const ownText = textNodes.map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
         const tag = el.tagName.toLowerCase();
         const visual = ownText || ['img', 'svg', 'input', 'button', 'a', 'select', 'textarea'].includes(tag)
-          || cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0 || cs.boxShadow !== 'none';
+          || cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || ['borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth'].some(k=>parseFloat(cs[k])>0) || cs.boxShadow !== 'none';
         if (!visual) continue;
         const style = {}; for (const k of KEEP) style[k] = cs.getPropertyValue(k);
         // Отпечаток всего текста внутри: при сравнении окружений отличает «другие данные» от «другой вёрстки».
@@ -368,9 +410,22 @@ for (const state of states) {
       return { elements: out, measured, pageHeight: document.documentElement.scrollHeight, scrollY, viewportHeight: innerHeight, finalUrl: location.href };
     }, { KEEP, fullPage, MEASURE });
 
-    const details = await page.evaluate(captureDetails, { fullPage });
+    const details = await page.evaluate(captureDetails, { fullPage,scopeSelectors });
+    if(scopeSelectors.length){data.scopeSelectors=scopeSelectors;
+      for(const e of data.measured||[]){const result=await page.locator(e.sel).first().evaluate((el,selectors)=>selectors.some(sel=>!!el.closest(sel)),scopeSelectors);e.inReviewScope=result;}
+    }
     for (const el of data.elements) Object.assign(el, details.elements[el.id] || {});
     data.environment = details.environment;
+    data.detailCapabilities={dividerBands:true,lineBoxes:true,semanticContext:true};
+    data.captureRegion={mode:captureMode,clip:captureClip,scrollY:data.scrollY,coordinateSpace:captureClip?'element-local':fullPage?'document':'viewport'};
+    try{data.stateObservation=await observeState(page,state.inspect)}catch{data.stateObservation={selector:state.inspect?.selector,error:'Элемент наблюдения недоступен; состояние не подтверждено',checks:[]};stepErrors.push('Элемент наблюдения недоступен')}
+    const assertionPlanFile=path.join(scopeRun,'state-plan.json');
+    const assertionPlan=existsSync(assertionPlanFile)?readJSON(assertionPlanFile):null;
+    const shotId=String(width)+(state.name==='default'?'':'-'+state.name);
+    const assertions=[...(state.assertions||[]),...(assertionPlan?.interactions?.items||[]).filter(i=>i.disposition==='include'&&(i.shots||[]).includes(shotId)).flatMap(i=>i.assertions||[])];
+    if(assertions.length){data.stateAssertions=await observeAssertions(page,assertions);if(data.stateAssertions.some(a=>!a.matches))stepErrors.push('Required control state was not proven');}
+    data.access={mode:access.mode};
+    const transientShot=state.requestDelay?await page.screenshot({fullPage:false,...(captureClip?{clip:captureClip}:{}),timeout:60000,scale:'css'}):null;
     const base = `${prefix}-${width}${state.name === 'default' ? '' : '-' + state.name}`;
     // Токены сайта: какой CSS-переменной задан цвет/фон/рамка элемента (как в DevTools → Styles).
     // Вычисленный стиль даёт только итоговое значение, поэтому спрашиваем совпавшие правила через CDP.
@@ -423,7 +478,8 @@ for (const state of states) {
     // Поэтому по умолчанию снимаем как человек: прокручиваем экран за экраном и склеиваем кадры.
     // Липкие элементы перед этим ставим на место в потоке (иначе повторятся на каждом кадре),
     // закреплённые (fixed) оставляем только на первом кадре. --native-fullpage — снимок средствами Chromium.
-    if (fullPage && !args['native-fullpage']) {
+    if(transientShot){await fs.writeFile(shotPath,transientShot);}
+    else if (fullPage && !args['native-fullpage']) {
       const vh = data.viewportHeight || 900, full = new PNG({ width, height: H });
       // Липкие элементы не трогаем (перевод в relative ломает часть сайтов — пропадают сайдбары): запоминаем, где каждый
       // стоит при открытии, а на следующих кадрах «прилипшие» (уехавшие вслед за прокруткой) сдвигаем обратно на место.
@@ -466,7 +522,7 @@ for (const state of states) {
       await fs.writeFile(shotPath, PNG.sync.write(full));
       log(`склеено из ${Math.ceil(H / TILE)} частей`);
     } else {
-      await page.screenshot({ path: shotPath, fullPage, timeout: 60000, scale: 'css' });
+      await page.screenshot({ path: shotPath, fullPage, ...(captureClip?{clip:captureClip}:{}), timeout: 60000, scale: 'css' });
     }
     if (maxH && fullPage) data.pageHeight = H;
     // Самопроверка: верх итогового снимка должен совпадать с тем, что пользователь видит на экране.
@@ -493,7 +549,12 @@ for (const state of states) {
     data.loaders = data.elements.filter(e => /(^|[\s_-])(skeleton|loader|loading|loads|spinner|shimmer|placeholder)([\s_-]|$)/i.test(e.cls))
       .map(e => ({ sel: e.sel, box: e.box })).slice(0, 20);
     if (data.loaders.length) console.warn(`  ⚠ ${state.name} ${width}px: на снимке остались заглушки загрузки (${data.loaders.length}) — эти места не сравнивать`);
-    await fs.writeFile(path.join(outDir, base + '.json'), JSON.stringify({ url, state: state.name, width, fullPage, frozen, hiddenFixed, capturedAt: new Date().toISOString(), stepErrors, ...data }, null, 1));
+    await delay.finish();
+    if(state.requestDelay&&!delay.count())stepErrors.push('Ожидаемый запрос состояния не был отправлен');
+    if(state.requestDelay)data.requestDelay={pathname:state.requestDelay.pathname,method:state.requestDelay.method||'POST',ms:state.requestDelay.ms,matched:delay.count()};
+    if(state.afterCapture?.waitFor){try{await page.locator(state.afterCapture.waitFor).first().waitFor({state:'visible',timeout:state.afterCapture.timeout||15000});data.afterCapture={status:'reached',selector:state.afterCapture.waitFor}}catch{data.afterCapture={status:'not-reached',selector:state.afterCapture.waitFor}}}
+    if(captureClip)cropCaptureData(data,captureClip);
+    await fs.writeFile(path.join(outDir, base + '.json'), JSON.stringify({ url, state: state.name, width, fullPage, frozen, hiddenFixed, capturedAt: new Date().toISOString(), stateReached:!stepErrors.length, stepErrors, ...data }, null, 1));
     console.log(`${stepErrors.length ? '⚠ НЕ ДОСТИГНУТО ' : ''}${state.name} · ${width}px: ${data.elements.length} элементов, высота ${fullPage ? data.pageHeight : data.viewportHeight}${data.finalUrl !== url ? ' · ' + data.finalUrl : ''}`);
     if (cdp) await page.close(); else await context.close(); // в Chrome пользователя закрываем только свою вкладку
     if (args.pause) await new Promise(r => setTimeout(r, Number(args.pause))); // бережём сайт от частых запросов

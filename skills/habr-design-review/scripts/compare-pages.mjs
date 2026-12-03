@@ -3,6 +3,7 @@
 //                        [--urlA ...] [--urlB ...] [--prefix page]
 // В dirA/dirB — результат capture.mjs (одинаковые ширины и состояния). A — эталон, B — проверяемая версия.
 import fs from 'node:fs';
+import {scopeSource} from './review-scope.mjs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
@@ -86,8 +87,8 @@ let seq = 0;
 const nextId = () => 'DR-' + String(++seq).padStart(2, '0');
 
 for (const shot of common) {
-  const A = JSON.parse(fs.readFileSync(path.join(args.a, `${prefix}-${shot}.json`), 'utf8'));
-  const B = JSON.parse(fs.readFileSync(path.join(args.b, `${prefix}-${shot}.json`), 'utf8'));
+  const A = scopeSource(args.out,'prod',JSON.parse(fs.readFileSync(path.join(args.a, `${prefix}-${shot}.json`), 'utf8')));
+  const B = scopeSource(args.out,'stand',JSON.parse(fs.readFileSync(path.join(args.b, `${prefix}-${shot}.json`), 'utf8')));
   const w = A.width, state = A.state || 'default';
   const sid = shot;
   if (A.stepErrors?.length || B.stepErrors?.length) {

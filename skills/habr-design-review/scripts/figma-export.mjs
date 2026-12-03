@@ -9,6 +9,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { textEl, boxEl, effectiveTextStyle, weightOf, styledTextRuns } from './figma-lib.mjs';
+import { inventoryDesign } from './figma-inventory.mjs';
+import {allocateShotIds} from './shot-ids.mjs';
+import {readJSON} from './json-io.mjs';
+import {scaleOutput} from './visual-geometry.mjs';
+import {exportPaints,linearGradientCSS} from './gradient-paints.mjs';
 
 const argv = process.argv.slice(2);
 const opt = k => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -24,7 +29,8 @@ if (urlArg) {
   if (!m) { console.error('Не разобрана ссылка Figma'); process.exit(1); }
   fileKey = m[2] || m[1]; rootId = m[3] ? m[3].replace('-', ':') : null;
 }
-const out = opt('out');
+const scale = Number(opt('scale') || 1);
+const out = opt('out') ? scaleOutput(opt('out'),scale) : null;
 if (!fileKey || !out || (!framesArg && !rootId)) { console.error('usage: figma-export.mjs (--url <ссылка> | --file <key> --frames id[=state],…) --out <dir> [--scale 1]'); process.exit(1); }
 fs.mkdirSync(out, { recursive: true });
 
@@ -45,10 +51,17 @@ const api = async p => {
 let frames = [];
 if (framesArg) frames = framesArg.split(',').map(s => { const [id, state] = s.split('='); return { id: id.trim().replace('-', ':'), state: state?.trim() }; });
 else {
-  const root = (await api(`files/${fileKey}/nodes?ids=${encodeURIComponent(rootId)}&depth=1`)).nodes[rootId]?.document;
+  const root = (await api(`files/${fileKey}/nodes?ids=${encodeURIComponent(rootId)}`)).nodes[rootId]?.document;
   if (!root) throw new Error('Узел не найден: ' + rootId);
   const kids = (root.type === 'FRAME' || root.type === 'COMPONENT') ? [root] : (root.children || []).filter(c => c.type === 'FRAME' && c.visible !== false);
   frames = kids.map(c => ({ id: c.id, name: c.name, w: Math.round(c.absoluteBoundingBox.width) }));
+  const inventoryFile=path.join(out,'design-inventory.json');
+  const previous=fs.existsSync(inventoryFile)?JSON.parse(fs.readFileSync(inventoryFile,'utf8')).entries||[]:[];
+  const entries=inventoryDesign(root,{fileKey,previous});
+  fs.writeFileSync(inventoryFile,JSON.stringify({schema:'design-review-inventory/1',fileKey,rootId,entries},null,2));
+  console.log(`Design inventory: ${entries.length} candidates → ${inventoryFile}`);
+  if(argv.includes('--inventory-only'))process.exit(0);
+  if(!frames.length)throw new Error('Нет прямых фреймов для выгрузки. Разберите design-inventory.json и выберите нужные узлы через --frames; вложенные компоненты не считаются страницами автоматически.');
 }
 
 const nodes = await api(`files/${fileKey}/nodes?ids=${frames.map(f => encodeURIComponent(f.id)).join(',')}`);
@@ -60,6 +73,9 @@ const slug = s => String(s || '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '
 const byW = {};
 for (const f of frames) { const doc = nodes.nodes[f.id]?.document; if (!doc) throw new Error('Фрейм не найден: ' + f.id); f.doc = doc; f.w = Math.round(doc.absoluteBoundingBox.width); f.name = doc.name; (byW[f.w] ||= []).push(f); }
 for (const list of Object.values(byW)) list.forEach((f, i) => { if (!f.state) f.state = list.length > 1 && i > 0 ? slug(f.name) || 'state' + i : 'default'; });
+const existingShots=new Map();
+for(const name of fs.readdirSync(out).filter(n=>/^figma-.*\.json$/.test(n))){const old=readJSON(path.join(out,name));if(old.frame?.id)existingShots.set(name.slice(6,-5),old.frame.id);}
+allocateShotIds(frames,existingShots);
 
 const index = [], allVars = new Set(), outputs = [], compMeta = {};
 // Ссылки на макет. Слой внутри экземпляра компонента (id «I…;…») по ссылке часто открывает файл, а не место —
@@ -97,7 +113,7 @@ for (const f of frames) {
       const VIS = /^(fills|strokes|strokeWeight|individualStrokeWeights|cornerRadius|rectangleCornerRadii|topLeftRadius|topRightRadius|bottomLeftRadius|bottomRightRadius|effects|opacity|fontSize|fontName|fontFamily|fontWeight|fontStyle|lineHeight|letterSpacing|textCase|textDecoration|paragraphSpacing|itemSpacing|paddingLeft|paddingRight|paddingTop|paddingBottom|visible|blendMode)$/;
       inst = { id: link, name: compName(n.componentId), compId: n.componentId, overrides: [...new Set((n.overrides || []).flatMap(o => o.overriddenFields || []).filter(x => VIS.test(x)))] };
     }
-    const tag = el => { if (link !== n.id) el.link = link; el.frame = f.id; if (inst) el.inst = inst; return el; };
+    const tag = el => { el.shapeType=n.type;el.cornerRadii=n.rectangleCornerRadii;el.ancestorIds=ctx.ancestorIds||[]; if (link !== n.id) el.link = link; el.frame = f.id; if (inst) el.inst = inst; return el; };
     const b = n.absoluteBoundingBox, box = { x: Math.round(b.x - fb.x), y: Math.round(b.y - fb.y), width: Math.round(b.width), height: Math.round(b.height) };
     const rawBox = { x: b.x - fb.x, y: b.y - fb.y, width: b.width, height: b.height };
     const p = trail ? trail + ' / ' + n.name : n.name;
@@ -122,6 +138,15 @@ for (const f of frames) {
       const sc = first(n.strokes, op);
       if (hasLook) {
         const el = els[els.length - 1];
+        el.backgroundPaints=exportPaints(n,op);
+        el.geometry={rotation:n.rotation??0,transform:n.relativeTransform,renderBounds:n.absoluteRenderBounds};
+        el.parentId=ctx.parentId;
+        el.clipsContent=n.clipsContent===true;
+        if(n.fills?.some(p=>p.visible!==false&&p.type?.startsWith('GRADIENT_'))){
+          const paint=el.backgroundPaints.length===1?el.backgroundPaints[0]:null;
+          el.style['background-image']=paint?linearGradientCSS(paint,rawBox)||'gradient-stack-needs-visual-review':'gradient-stack-needs-visual-review';
+          el.requiresVisualCheck=true;
+        }
         el.rawBox = rawBox;
         el.layoutSizingHorizontal = n.layoutSizingHorizontal;
         el.strokesIncludedInLayout = n.strokesIncludedInLayout === true;
@@ -134,12 +159,12 @@ for (const f of frames) {
         if (n.strokeAlign) st['stroke-align'] = n.strokeAlign.toLowerCase();
       }
     }
-    for (const c of n.children || []) walk(c, p, op, { link, inst });
+    for (const c of n.children || []) walk(c, p, op, { link, inst, parentId:n.id,ancestorIds:[...(ctx.ancestorIds||[]),n.id] });
   };
   walk(f.doc, '');
-  const base = `figma-${f.w}${f.state === 'default' ? '' : '-' + f.state}`;
-  outputs.push({ file: path.join(out, base + '.json'), data: { source: 'figma', fileKey, frame: { id: f.id, name: f.name, w: f.w, h: Math.round(fb.height) }, elements: els } });
-  index.push({ id: f.id, name: f.name, w: f.w, h: Math.round(fb.height), state: f.state, json: base + '.json', png: base + '.png' });
+  const base = `figma-${f.shotId}`;
+  outputs.push({ file: path.join(out, base + '.json'), data: { source: 'figma', pixelRatio:scale, fileKey, detailCapabilities:{dividerBands:true}, frame: { id: f.id, name: f.name, w: f.w, h: Math.round(fb.height) }, elements: els } });
+  index.push({ id: f.id, name: f.name, w: f.w, h: Math.round(fb.height), state: f.state, pixelRatio:scale, json: base + '.json', png: base + '.png' });
 }
 
 // Компоненты: ссылка на главный компонент — в этом файле или в библиотеке (GET /v1/components/:key → file_key, node_id).
@@ -158,14 +183,19 @@ for (const o of outputs) {
 }
 
 // Картинки фреймов
-const scale = Number(opt('scale') || 1);
 const imgs = await api(`images/${fileKey}?ids=${frames.map(f => encodeURIComponent(f.id)).join(',')}&format=png&scale=${scale}`);
 for (const f of index) {
   const u = imgs.images?.[f.id]; if (!u) { console.warn('Нет картинки для', f.id); continue; }
   const buf = Buffer.from(await (await fetch(u)).arrayBuffer());
   fs.writeFileSync(path.join(out, f.png), buf);
 }
-fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fileKey, root: rootId, frames: index }, null, 1));
+fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fileKey, pixelRatio:scale, root: rootId, frames: index }, null, 1));
+const inventoryFile=path.join(out,'design-inventory.json');
+if(fs.existsSync(inventoryFile)){
+  const inventory=JSON.parse(fs.readFileSync(inventoryFile,'utf8'));
+  for(const entry of inventory.entries||[]){const f=index.find(f=>f.id===entry.id);if(f){entry.disposition='exported';entry.shotId=f.json.slice(6,-5);}}
+  fs.writeFileSync(inventoryFile,JSON.stringify(inventory,null,2));
+}
 for (const f of index) console.log(`${f.png}  ${f.w}×${f.h}  «${f.name}»  состояние: ${f.state}`);
 
 // Имена переменных: REST отдаёт их только на тарифе Enterprise (scope file_variables:read). Иначе — список id для

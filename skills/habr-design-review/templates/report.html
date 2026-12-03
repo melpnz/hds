@@ -184,6 +184,7 @@ textarea.note{width:100%;margin-top:10px;min-height:44px;border:1px solid var(--
 .cov th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500}
 .yes{color:var(--ok);font-weight:600}.no{color:var(--muted)}
 .method{color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.component-matrix{max-width:100%;overflow-x:auto}.component-matrix table{min-width:600px}
 .full-ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}
 .full{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .full .col{border:1px solid var(--line);border-radius:12px;overflow:auto;height:75vh;background:var(--surface)}
@@ -386,6 +387,7 @@ header.top #sub{grid-column:1;grid-row:2;display:flex;flex-direction:column;gap:
 <script type="application/json" id="decisions">{}</script>
 <script>
 const DATA=/*__DATA__*/null;
+const calculateMetrics=/*__METRICS__*/null;
 const IMAGES=/*__IMAGES__*/null;
 let EMBEDDED={};try{EMBEDDED=JSON.parse(document.getElementById('decisions').textContent||'{}')}catch{}
 const $=s=>document.querySelector(s);
@@ -428,25 +430,27 @@ const pageTitle=pid=>PAGES?(PAGES.find(p=>p.id===pid)?.title||pid):'';
 const shotLabel=s=>(PAGES&&s.page?pageTitle(s.page)+' · ':'')+s.w+' px'+(s.state&&s.state!=='default'?' · '+s.state:'');
 const metaOf=ev=>pageMeta(shotInfo(ev?.shot)?.page);
 
-let decisions={};try{decisions=JSON.parse(localStorage.getItem(storeKey)||'{}')}catch{}
+let decisions={};if(!window.DR_SERVER)try{decisions=JSON.parse(localStorage.getItem(storeKey)||'{}')}catch{}
 for(const [id,d] of Object.entries(EMBEDDED)){if(!decisions[id]||(d.at||'')>(decisions[id].at||''))decisions[id]=d}
 // слитые находки (mergedFrom) — решение переносится со старого id, если у новой его ещё нет
 for(const f of DATA.findings)if(!decisions[f.id])for(const old of f.mergedFrom||[])if(decisions[old]){decisions[f.id]={...decisions[old]};break}
 // старый ключ (адрес + дата) — подхватить решения, сделанные до появления runId
-if(DATA.meta.runId){try{const old=JSON.parse(localStorage.getItem('dr:'+DATA.meta.testUrl+':'+DATA.meta.createdAt)||'{}');for(const [k,v] of Object.entries(old))if(!decisions[k])decisions[k]=v}catch{}}
+if(DATA.meta.runId&&!window.DR_SERVER){try{const old=JSON.parse(localStorage.getItem('dr:'+DATA.meta.testUrl+':'+DATA.meta.createdAt)||'{}');for(const [k,v] of Object.entries(old))if(!decisions[k])decisions[k]=v}catch{}}
 // агент отметил «не по задаче этого ревью» (outOfScope: true или строка — к чему относится) — сразу «Другой функционал»; дизайнер может вернуть «Баг»
 for(const f of DATA.findings)if(f.outOfScope&&!decisions[f.id])decisions[f.id]={v:'scope',note:typeof f.outOfScope==='string'?f.outOfScope:'',auto:true};
 const persist=()=>{remoteSave();try{localStorage.setItem(storeKey,JSON.stringify(decisions));return true}catch{return false}};
 // Локальное превью: сервер записывает решения в этот HTML, а при формировании отчёта — файл обучения рядом.
 const SRV=window.DR_SERVER||null;let saveT=null,saveFail=false,trainingReady=false,saveChain=Promise.resolve();
+let serverRevision=SRV?.revision??0,saveConflict=false;
 
 function remoteSave(now){if(!SRV)return;clearTimeout(saveT);saveT=setTimeout(()=>doSave(true),now?0:400)}
-function savePayload(final){return JSON.stringify({decisions,final,feedback:trainingReady?{name:feedbackName(),data:feedbackPayload()}:null})}
+function savePayload(final){return JSON.stringify({decisions,final,baseRevision:serverRevision,contentRevision:DATA.meta.contentRevision,feedback:trainingReady?{name:feedbackName(),data:feedbackPayload()}:null})}
 function doSave(final){
   if(!SRV)return Promise.resolve(false);
-  const body=savePayload(final);
   saveChain=saveChain.then(async()=>{
-    try{const r=await fetch('/api/save?t='+SRV.token,{method:'POST',headers:{'Content-Type':'application/json'},body});const j=await r.json();if(!r.ok||!j.ok)throw Error('save');
+    if(saveConflict)return false;
+    try{const r=await fetch('/api/save?t='+SRV.token,{method:'POST',headers:{'Content-Type':'application/json'},body:savePayload(final)});const j=await r.json();if(r.status===409){saveConflict=true;autoSaveState('Есть более новая версия. Обновите страницу и проверьте решения.',true);return false}if(!r.ok||!j.ok)throw Error('save');
+      serverRevision=j.revision??serverRevision;
       saveFail=false;autoSaveState(savedLabel(j.savedAt));return true}
     catch{saveFail=true;autoSaveState('Не удалось сохранить. Проверьте, запущен ли локальный отчёт.',true);return false}
   });return saveChain;
@@ -517,7 +521,7 @@ function summary(){
     <div class="sumcard"><h3>Разрешения${states>1?` · состояний: ${states}`:''}</h3>${ws}</div>
     <div class="sumcard"><h3>Качество навыка</h3>${q}<label class="qchk"><input type="checkbox" id="reviewFull" ${m.reviewedFully?'checked':''}> Страницу просмотрел(а) целиком</label>
     <div class="qi">Лишнее — «Не баг» и причина; пропущенное — скажите агенту, он оформит находкой с пометкой «найдено дизайнером». Файл для обучения сохраняется рядом с HTML при формировании отчёта.${m.pending?` Без решения: ${m.pending}.`:''}</div></div>${usageHTML}`;
-  $('#reviewFull').onchange=e=>{decisions.__review={full:e.target.checked,at:new Date().toISOString()};persist();summary()};
+  $('#reviewFull').onchange=e=>{decisions.__review={full:e.target.checked,at:new Date().toISOString(),contentRevision:DATA.meta.contentRevision};persist();summary()};
 }
 function tabs(){
   const t=[['bugs',RECHECK?'Не исправлено':'Расхождения',mainBugs().length],...(RECHECK?[['fixed','Исправлено',fixedL.length]]:[]),...(missedList().length?[['missed','Пропущено ИИ',missedList().length]]:[]),...(others().length||state.tab==='other'?[['other','Другой функционал',others().length]]:[]),...(qas.length?[['qa','Механика',qas.length]]:[]),['improve','Улучшения',imps.length],...(DATA.matches.length?[['match','Совпадает',DATA.matches.length]]:[]),['full','Страница целиком',''],['report','Отчёт','']];
@@ -528,7 +532,7 @@ function tabs(){
   $('#tabs').innerHTML=tabHTML(t[0])+'<div class="tabs-main">'+t.slice(1).map(tabHTML).join('')+'</div>';
   document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!=='view-'+state.tab);
 }
-$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;if(state.tab!==b.dataset.tab)state.dec.clear();state.tab=b.dataset.tab;tabs();render()});
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;if(state.tab!==b.dataset.tab)state.dec.clear();if(b.dataset.tab==='report'&&state.tab!=='report')state.reviewPromptDismissed=false;state.tab=b.dataset.tab;tabs();render()});
 // после решения — обновить счётчики фильтра «Решение» (карточки не перерисовываем, чтобы не прыгала страница)
 const curList=()=>({bugs:mainBugs(),other:others(),fixed:fixedL,improve:imps,mockup:mockupFixes(),qa:qas})[state.tab];
 function refreshDecRow(){const l=curList(),row=document.querySelector('.view:not([hidden]) .dec-filters');if(!l||!row)return;const t=document.createElement('div');t.innerHTML=filtersHTML(l);const n=t.querySelector('.dec-filters');if(n)row.replaceWith(n)}
@@ -660,7 +664,7 @@ function viewer(f){
 function devHTML(f){
   if(f.basis==='language-review')return `<div class="dev"><b>Где найден текст</b>${(f.languageContexts||[]).slice(0,8).map(c=>`<div class="dev-row"><span>${esc(c.source)} · ${esc(c.shot)} px</span>${c.selector?`<code>${esc(c.selector)}</code>`:DATA.meta.figmaUrl?`<a href="${esc(figUrl({id:c.id,link:c.link,frame:c.frame},DATA.meta))}" target="_blank" rel="noopener">Слой в макете</a>`:''}</div>`).join('')}</div>`;
   const ev=f.evidence?.[state.ev[f.id]??0]||{},d=ev.dev||{},sel=d.b?.sel||d.a?.sel||f.selector;
-  if(!sel&&!ev.figmaNode&&!(f.css&&f.css.length))return'';
+  if(!sel&&!ev.figmaNode&&!(f.css&&f.css.length)&&!f.recommendationNote)return'';
   const copyBtn=(text,label)=>`<button class="btn mini" data-copy="${esc(text)}">${label}</button>`;
   const selRow=(side,x)=>x?.sel?`<div class="dev-row"><span class="dev-k">${esc(side)}</span><code class="sel">${esc(x.sel)}</code>${x.selN>1?`<span class="warn" title="Селектор находит несколько элементов">×${x.selN}</span>`:''}</div>`:'';
   const ruleSel=f.selector||sel;
@@ -672,6 +676,7 @@ function devHTML(f){
     ${f.selector?`<div class="dev-row"><span class="dev-k">все ${f.occurrences||''}</span><code class="sel">${esc(f.selector)}</code></div>`:''}
     ${selRow(f.selector?'этот':L.b,d.b)}${d.a?.sel&&d.a.sel!==d.b?.sel?selRow(L.a,d.a):''}
     ${cls?`<details class="dev-cls"><summary>Классы элемента</summary><code>${esc(cls)}</code></details>`:''}
+    ${f.recommendationNote?`<p class="hint">${esc(f.recommendationNote)}</p>`:''}
     ${css?`<pre class="css">${esc(css)}</pre>`:''}
     <div class="dev-actions">${sel?copyBtn(sel,'Скопировать селектор')+copyBtn(`inspect(document.querySelector(${JSON.stringify(sel)}))`,'Команда для DevTools'):''}${css?copyBtn(css,'Скопировать CSS'):''}${siteLink}${figLink}</div>
     ${sel?`<div class="hint">«Команда для DevTools» — вставьте в консоль браузера на странице, элемент откроется во вкладке Elements.</div>`:''}</div>`;
@@ -754,6 +759,8 @@ function matchesView(){
 function scopeView(){
   const ws=[...new Set(DATA.meta.widths.map(w=>w.w))];
   $('#view-scope').innerHTML=`<table class="cov"><thead><tr><th>Область</th>${ws.map(w=>`<th>${w}</th>`).join('')}<th>Комментарий</th></tr></thead><tbody>${(DATA.meta.coverage||[]).map(c=>`<tr><td>${esc(c.area)}</td>${ws.map(w=>`<td>${c.widths?.includes(w)?'<span class="yes">✓</span>':'<span class="no">—</span>'}</td>`).join('')}<td class="${c.status==='checked'?'':'no'}">${esc(c.note||(c.status==='checked'?'проверено':''))}</td></tr>`).join('')}</tbody></table>${DATA.meta.method?`<div class="method"><b>Как сравнивалось.</b> ${md(DATA.meta.method)}</div>`:''}`;
+  const rows=DATA.meta.componentCoverage?.rows||[];
+  if(rows.length)$('#view-scope').insertAdjacentHTML('beforeend',`<details class="method component-matrix"><summary>Проверка компонентов по раскладкам</summary><table class="cov"><thead><tr><th>Компонент / кадр</th><th>Свойство</th><th>Макет → сейчас</th><th>Проверка</th></tr></thead><tbody>${rows.flatMap(r=>r.checks.map(c=>`<tr><td>${esc(r.label)} · ${esc(r.shot)} · ${esc(r.variant)}</td><td>${esc(c.property)}</td><td>${esc(c.reference??'нет эталона')} → ${esc(c.actual??'визуально')}</td><td>${esc(r.current?(r.valid===false?'требует проверки':({pending:'не проверено',matches:'совпадает',issue:'расхождение',hypothesis:'предположение',accepted:'решение дизайнера','not-applicable':'неприменимо'}[c.status]||'не проверено')):'кадр изменился')}</td></tr>`)).join('')}</tbody></table></details>`);
 }
 function fullView(){
   const cur=state.fullW||DATA.meta.widths[0].id,wi=shotInfo(cur),showDiff=state.fullDiff&&wi.diffImg&&IMG[wi.diffImg];
@@ -772,14 +779,9 @@ function progress(){quality()}
 // --- качество навыка: точность (лишнее) и полнота (пропущенное) по разметке дизайнера
 // Точность = (Баг + Допустимо) / всё решённое; полнота = подтверждённые находки ИИ / (они + добавленные дизайнером).
 // Полноту честно считать, только когда страница просмотрена целиком — иначе пропуски просто не видны.
-const reviewFull=()=>!!decisions.__review?.full;
+const reviewFull=()=>calculateMetrics(DATA,decisions).reviewedFully;
 function metrics(){
-  const v=f=>decisions[f.id]?.v,ai=bugs.filter(f=>f.foundBy!=='designer'),tp=ai.filter(f=>['bug','ok'].includes(v(f))),fp=ai.filter(f=>v(f)==='notbug'),miss=[...missedList(),...designerFound()];
-  const P=tp.length+fp.length?tp.length/(tp.length+fp.length):null,R=tp.length+miss.length?tp.length/(tp.length+miss.length):null;
-  const bySrc=src=>{const t=tp.filter(f=>(f.auto?'auto':'agent')===src).length,n=fp.filter(f=>(f.auto?'auto':'agent')===src).length;return {tp:t,fp:n,precision:t+n?+(t/(t+n)).toFixed(3):null}};
-  return {tp:tp.length,fp:fp.length,missed:miss.length,pending:bugs.filter(f=>!v(f)).length,discuss:bugs.filter(f=>v(f)==='discuss').length,
-    precision:P==null?null:+P.toFixed(3),recall:R==null?null:+R.toFixed(3),f1:P&&R?+(2*P*R/(P+R)).toFixed(3):null,reviewedFully:reviewFull(),
-    bySource:{auto:bySrc('auto'),agent:bySrc('agent')}};
+  return calculateMetrics(DATA,decisions);
 }
 const quality=()=>summary();
 
@@ -1091,9 +1093,12 @@ const reportList=()=>{
   }),false);
 };
 const reportHTML=(f,lvl,num)=>{let i=0;return jiraHTMLOf(f,{site:'',fig:''},lvl,num).replace(/<img src=""/g,()=>`<img data-rimgk="${f.id}:${i++===0?'site':'fig'}"`)};
+function reviewPrompt(){return !DEVELOPER_REPORT&&!reviewFull()&&!state.reviewPromptDismissed?`<aside class="report-warning" data-review-prompt><b>Вся область этого ревью просмотрена?</b><p>Подтвердите, что проверили все относящиеся к задаче блоки и состояния. Это не подтверждает находки автоматически.</p><button class="btn" data-review-confirm="yes">Да, всё просмотрено</button> <button class="btn" data-review-confirm="later">Ещё не всё</button></aside>`:''}
+document.addEventListener('click',e=>{const button=e.target.closest('[data-review-confirm]');if(!button)return;const full=button.dataset.reviewConfirm==='yes';decisions.__review={full,at:new Date().toISOString(),contentRevision:DATA.meta.contentRevision};state.reviewPromptDismissed=!full;persist();summary();reportView()});
 async function reportView(){
   const list=reportList(),missed=missedList(),conf=bugs.some(f=>decisions[f.id]?.v==='bug');
-  const warning=DEVELOPER_REPORT?`<aside class="report-warning" role="note"><b>Отчёт для разработчика</b><p>${esc(REPORT_WARNING)}</p></aside>`:'';
+  const handoff=['developer','other'].includes(DATA.meta.audience)?'<p class="hint" data-review-handoff>Пожалуйста, отправьте архив этого ревью дизайнеру Степану Воеводину — это поможет проверить находки и улучшить навык. Перед отправкой исключите пароли, cookies и файлы авторизации.</p>':'';
+  const warning=(DEVELOPER_REPORT?`<aside class="report-warning" role="note"><b>Отчёт для разработчика</b><p>${esc(REPORT_WARNING)}</p></aside>`:'')+handoff+reviewPrompt();
   if(!list.length&&!missed.length&&!reportQA().length){
     const pending=mainBugs().length>0,source=RECHECK?'Не исправлено':'Расхождения';
     $('#view-report').innerHTML=warning+`<div class="report-empty"><h2>В отчёте пока нет задач</h2>${pending?`<p>Сначала разберите находки на вкладке «${source}»: отметьте, что является багом, а что — нет. Подтверждённые баги появятся здесь.</p><button class="btn primary" data-report-start>Перейти к вкладке «${source}»</button>`:'<p>Подтверждённых багов и согласованных улучшений пока нет.</p>'}</div>`;
@@ -1138,9 +1143,9 @@ function feedbackPayload(){
   const m=metrics(),R=REASONS.reduce((o,[k,l])=>(o[k]=l,o),{});
   return {schema:'design-review-feedback/1',exportedAt:new Date().toISOString(),
     run:{pages:PAGES?PAGES.map(({id,title,testUrl,figmaUrl,dir})=>({id,title,testUrl,figmaUrl,dir})):undefined,title:DATA.meta.title,audience:DATA.meta.audience||'designer',dir:DATA.meta.runDir||null,skillVersion:DATA.meta.skillVersion||null,skillRelease:DATA.meta.skillRelease||null,testUrl:DATA.meta.testUrl,figmaUrl:DATA.meta.figmaUrl,createdAt:DATA.meta.createdAt,state:DATA.meta.state,widths:UW},
-    metrics:m, tokenUsage:DATA.meta.tokenUsage||null, statePlan:DATA.meta.statePlan||null, imageAudit:DATA.meta.imageAudit||null, languageReview:DATA.meta.languageReview||null,
+    metrics:m, reviewScope:DATA.meta.reviewScope||null, tokenUsage:DATA.meta.tokenUsage||null, statePlan:DATA.meta.statePlan||null, interactionPlan:DATA.meta.interactions||null, imageAudit:DATA.meta.imageAudit||null, componentAudit:DATA.meta.componentAudit||null, componentCoverage:DATA.meta.componentCoverage||null, languageReview:DATA.meta.languageReview||null, designInventory:DATA.meta.designInventory||null,
     findings:DATA.findings.map(f=>{const d=decisions[f.id]||{},ev=f.evidence||[];return {id:f.id,srcId:f.srcId,page:f.page,foundBy:f.foundBy,kind:f.kind,basis:f.basis,referenceStatus:f.referenceStatus,source:f.auto?'auto':'agent',title:f.title,category:f.category,severity:f.severity,widths:f.widths,
-      props:f.props,css:f.css||undefined,observation:f.observation,cause:f.cause,auditType:f.auditType,requiresVisualCheck:f.requiresVisualCheck,languageSources:f.languageSources,languageContexts:f.languageContexts,alsoMockup:f.alsoMockup,verdict:d.v||null,reason:d.reason||null,reasonLabel:d.reason?R[d.reason]:undefined,note:d.note||undefined,noteScope:d.scope||undefined,
+      props:f.props,css:f.css||undefined,measuredCss:f.measuredCss,recommendationNote:f.recommendationNote,observation:f.observation,cause:f.cause,auditType:f.auditType,requiresVisualCheck:f.requiresVisualCheck,languageSources:f.languageSources,languageContexts:f.languageContexts,alsoMockup:f.alsoMockup,verdict:d.v||null,reason:d.reason||null,reasonLabel:d.reason?R[d.reason]:undefined,note:d.note||undefined,noteScope:d.scope||undefined,
       evidence:ev.map(e=>({shot:e.shot,a:e.a,b:e.b,figmaNode:e.figmaNode,sel:e.dev?.b?.sel||e.dev?.a?.sel}))}}),
     missed:missedList().map(({at,...x})=>x),
     skillNotes:Object.entries(decisions).filter(([k,d])=>!k.startsWith('__')&&d.scope==='skill'&&d.note).map(([id,d])=>({id,note:d.note}))};

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
+import {isMain} from './cli-main.mjs';
 
 export const skillDir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const semver=/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -56,7 +57,7 @@ export async function checkUpdates({dir=skillDir,stateDir=stateHome(),force=fals
   finally{clearTimeout(timer);}
   save(result);return result;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+if(isMain(import.meta.url)){
   try{console.log(JSON.stringify(await checkUpdates({force:process.argv.includes('--force')}),null,2));}
   catch{console.log(JSON.stringify({status:'unavailable',continueReview:true,shouldNotify:false}));}
 }

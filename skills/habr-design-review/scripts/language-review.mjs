@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {fileURLToPath} from 'node:url';
+import {isMain} from './cli-main.mjs';
+import {scopeSource,readScope,scopeFingerprint} from './review-scope.mjs';
 const norm=s=>String(s||'').replace(/\s+/g,' ').trim();
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex').slice(0,12);
 export function inventoryLanguage(run){
@@ -12,7 +13,7 @@ export function inventoryLanguage(run){
     const dir=path.join(run,source);if(!fs.existsSync(dir))continue;
     const prefix=source==='figma'?'figma':'page';
     for(const name of fs.readdirSync(dir).filter(n=>new RegExp(`^${prefix}-\\d+.*\\.json$`).test(n))){
-      const data=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8')),els=data.elements||[];
+      const data=scopeSource(run,source,JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'))),els=data.elements||[];
       for(const e of els){
         // Full small phrases retain numerals split into child nodes. Avoid whole sections.
         const text=norm(source==='figma'?e.text:(e.rawText||e.fullText||e.text));
@@ -51,21 +52,41 @@ export function runLanguage(run,action='init'){
   if(action!=='init'&&!fs.existsSync(file))throw Error('Run language-review init first');
   const prev=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{schema:'design-review-language/1',items:[]};
   if(action==='init'){
+    prev.scopeSignature=scopeFingerprint(readScope(run));
     prev.items=[...inventoryLanguage(run).map(i=>{const old=prev.items.find(p=>p.id===i.id);return {...i,...old,contexts:i.contexts}}),...prev.items.filter(i=>i.manual===true)];
     fs.writeFileSync(file,JSON.stringify(prev,null,2));
   }
+  if(prev.scopeSignature!==scopeFingerprint(readScope(run))&&(prev.scopeSignature||scopeFingerprint(readScope(run))))throw Error('Language scope changed; re-init the ledger');
   const missing=inventoryLanguage(run).filter(i=>!prev.items.some(p=>p.id===i.id)),pending=[...validateLanguage(prev),...missing];
   if(action==='apply'){
     if(pending.length)throw Error('Language review incomplete; resolve pending items before apply');
     const out=path.join(run,'findings.json'),data=JSON.parse(fs.readFileSync(out,'utf8'));
-    // Stable IDs; only replace this ledger's generated records. Decisions live separately.
-    data.findings=[...data.findings.filter(f=>f.basis!=='language-review'),...languageFindings(prev)];
+    // Keep curated presentation and order. The ledger owns the underlying text and source contexts.
+    const generated=new Map(languageFindings(prev).map(f=>[f.id,f]));
+    const presentation=['area','element','title','short','why','fix','selector','severity','outOfScope'];
+    data.findings=data.findings.flatMap(old=>{
+      if(old.basis!=='language-review')return [old];
+      const fresh=generated.get(old.id);
+      if(!fresh)return [];
+      generated.delete(old.id);
+      for(const key of presentation)if(Object.hasOwn(old,key))fresh[key]=old[key];
+      return [fresh];
+    });
+    data.findings.push(...generated.values());
     data.meta.languageReview={total:prev.items.length,reviewed:prev.items.length-pending.length,complete:!pending.length};
     fs.writeFileSync(out,JSON.stringify(data,null,2));
   }
   return {total:prev.items.length+missing.length,pending:pending.map(i=>({id:i.id,text:i.text,source:i.source}))};
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+export function languageCoverage(run){
+  try{
+    const present=fs.existsSync(path.join(run,'language-review.json'));
+    if(!present)return {present:false,errors:readScope(run)?['Language inventory is missing for the declared scope']:[]};
+    const result=runLanguage(run,'verify');
+    return {present:true,total:result.total,pending:result.pending.length,errors:result.pending.length?[`Language review has ${result.pending.length} unresolved or newly captured texts`]:[]};
+  }catch(e){return {present:true,errors:[e.message]};}
+}
+if(isMain(import.meta.url)){
   const [run,action='init']=process.argv.slice(2);if(!run||!['init','verify','apply'].includes(action))throw Error('usage: language-review.mjs <run> [init|verify|apply]');
   const result=runLanguage(run,action);console.log(JSON.stringify(result,null,2));if(action==='verify'&&result.pending.length)process.exitCode=1;
 }

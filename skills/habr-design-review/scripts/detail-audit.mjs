@@ -1,4 +1,6 @@
 // Additional evidence-based pass. Does not assign designer verdicts or guess CSS causes.
+import {createContextMatcher} from './context-match.mjs';
+import {auditRelations} from './relations-audit.mjs';
 const box = e => e.rawBox || e.box;
 const inside = (a,b) => a && b && b.x >= a.x-1 && b.y >= a.y-1 && b.x+b.width <= a.x+a.width+1 && b.y+b.height <= a.y+a.height+1;
 const norm = s => String(s || '').replace(/\s+/g,' ').trim();
@@ -24,12 +26,13 @@ function chars(el) {
 export function auditDetails(F,P,{sid,w,state='default',fragment=false,anchors=[]}={}) {
   const findings=[],warnings=[], fTexts=F.elements.filter(e=>e.kind==='text'&&norm(e.text)), pEls=P.elements || [];
   const pairs=[],used=new Set();
+  const identity=createContextMatcher(F,P);
   const dx=median(anchors.map(q=>box(q.p).x-box(q.f).x)),dy=median(anchors.map(q=>box(q.p).y-box(q.f).y));
   // Never invent an alignment for an unanchored fragment.
   if(fragment&&anchors.length<3)return {findings,warnings:[{shot:sid,reason:'detail audit: unanchored fragment'}]};
   for(const f of fTexts){
     const text=norm(f.text), fb=box(f);
-    const candidates0=pEls.filter(p=>!used.has(p.id)&&norm(p.rawText??p.text)===text)
+    const candidates0=pEls.filter(p=>!used.has(p.id)&&norm(p.rawText??p.text)===text&&identity.compatible(f,p).ok)
       .map(p=>({p,cost:Math.abs(box(p).x-fb.x-dx)+.25*Math.abs(box(p).y-fb.y-dy)})).sort((a,b)=>a.cost-b.cost);
     const candidates=[...new Map(candidates0.map(c=>[JSON.stringify(box(c.p)),c])).values()].sort((a,b)=>a.cost-b.cost);
     if(!candidates.length || candidates[0].cost>160 || candidates[1]&&Math.abs(candidates[1].cost-candidates[0].cost)<2)continue;
@@ -73,10 +76,14 @@ export function auditDetails(F,P,{sid,w,state='default',fragment=false,anchors=[
     const control=/select|button|textfield|кнопк/i.test(f.comp||f.name||'')&&fb.height<=80&&fb.width<=400;
     if(members.length<(control?1:2))continue;
     const ps=pEls.filter(p=>{
-      const pb=box(p);return p.style&&members.every(q=>inside(pb,box(q.p)))&&Math.abs(pb.width-fb.width)<Math.max(20,fb.width*.12)&&Math.abs(pb.height-fb.height)<Math.max(8,fb.height*.2)
+      const pb=box(p);return p.style&&identity.compatible(f,p).ok&&members.every(q=>inside(pb,box(q.p)))&&Math.abs(pb.width-fb.width)<Math.max(20,fb.width*.12)&&Math.abs(pb.height-fb.height)<Math.max(8,fb.height*.2)
         &&(control?['button','select','input'].includes(p.tag)||p.role==='combobox':pb.height>40);
     }).sort((a,b)=>Math.abs(box(a).width-fb.width)+Math.abs(box(a).height-fb.height)-Math.abs(box(b).width-fb.width)-Math.abs(box(b).height-fb.height));
     if(!ps.length)continue;const p=ps[0],pb=box(p),key=`${f.id}|${p.id}`;if(done.has(key))continue;done.add(key);
+    const decorated=e=>{const s=e.style||{},bg=s['background-color'];return !!(bg&&!['transparent','rgba(0, 0, 0, 0)'].includes(bg)||['top','right','bottom','left'].some(side=>n(s[`border-${side}-width`])>0)||s['box-shadow']&&s['box-shadow']!=='none');};
+    if(!decorated(f)&&decorated(p)&&members.some(q=>Math.abs((box(q.f).x-fb.x)-(box(q.p).x-pb.x))>8)){
+      warnings.push({shot:sid,figmaNode:f.id,selector:p.sel,reason:'Возможны разные уровни вложенности: внутренний контент сопоставлен с оформленной внешней обёрткой. Размер не объявляется дефектом без проверки пары.'});continue;
+    }
     const fw=fb.width,pw=pb.width;
     // Hug widths are comparable only with identical complete labels, not shared substrings.
     const sameLabel=norm(p.fullText||p.rawText||p.text)===norm(fTexts.filter(t=>inside(fb,box(t))).map(t=>t.text).join(' '));
@@ -91,5 +98,8 @@ export function auditDetails(F,P,{sid,w,state='default',fragment=false,anchors=[
     if(ds.length)emit('fractional-border',f,p,'Дробная толщина рамки',ds.map(([s,a])=>`${s}:${a}`).join(', '),ds.map(([s,,b])=>`${s}:${b}`).join(', '),'Пограничное отличие рамки: проверить масштаб, DPR, transform и видимые пиксели. Не округлять до 1 px и не назначать причину без подтверждения.',{geometry:{environment:P.environment||null,site:p.geometry||null}});
   }
   for(const p of pEls)if(p.generated?.length)warnings.push({shot:sid,selector:p.sel,generated:p.generated,reason:'Видимый generated content: проверить разделители/иконки по контексту и увеличенному кадру.'});
+  const relations=auditRelations(F,P,pairs,{sid,w,state});
+  findings.push(...relations.findings);warnings.push(...relations.warnings);
+  warnings.push(...identity.uncertainties.map(x=>({shot:sid,...x})));
   return {findings,warnings};
 }

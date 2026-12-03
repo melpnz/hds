@@ -10,15 +10,35 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import {readJSON} from './json-io.mjs';
+import {readScope} from './review-scope.mjs';
+import {languageCoverage} from './language-review.mjs';
+import {layerComparisonErrors} from './layer-comparison.mjs';
+import {refreshStateSummary} from './state-summary.mjs';
+import {stateEvidence,reviewCoverageComplete} from './state-evidence.mjs';
+import {reviewMetrics,reportContentRevision} from './feedback-state.mjs';
 import { gapMeasurement } from './measurements.mjs';
 import { summarizeUsage } from './usage-lib.mjs';
 import { completeRevision } from './workspace-lib.mjs';
+import {interactionQuestions} from './interaction-plan.mjs';
+import {prepareRecommendations} from './recommendations.mjs';
+import {acquireReportLock,commitBuiltReport} from './report-commit.mjs';
+import {componentCoverage} from './component-audit-lib.mjs';
+import {imageAuditCoverage} from './image-audit-lib.mjs';
 
 const [runDir, outArg] = process.argv.slice(2);
 if (!runDir) { console.error('usage: build-report.mjs <runDir> [out.html]'); process.exit(1); }
-const data = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'));
+const releaseReport=await acquireReportLock(runDir);
+try{
+const data = readJSON(path.join(runDir, 'findings.json'));
+prepareRecommendations(data);
+data.meta.reviewScope=readScope(runDir);
+if(data.meta.reviewScope){data.meta.coverage=(data.meta.coverage||[]).filter(c=>c.id!=='review-scope');data.meta.coverage.push({id:'review-scope',area:'Область проверки по задаче',status:'checked',note:data.meta.reviewScope.userStatement});}
+for(const finding of data.findings||[]){const errors=layerComparisonErrors(finding);if(errors.length){data.meta.coverage||=[];data.meta.coverage.push({id:'layer:'+finding.id,area:'Layer comparison '+finding.id,status:'not-checked',note:errors.join(' ')});}}
+data.meta.contentRevision=reportContentRevision(runDir);
+data.meta.reviewCoverageComplete=reviewCoverageComplete(runDir);
 const configFile=path.join(runDir,'review-config.json');
-const config=fs.existsSync(configFile)?JSON.parse(fs.readFileSync(configFile,'utf8')):{};
+const config=fs.existsSync(configFile)?readJSON(configFile):{};
 data.meta.audience=config.audience??data.meta.audience??'designer';
 if(!['developer','designer','other'].includes(data.meta.audience))throw new Error('audience must be developer, designer or other');
 const usageFile = path.join(runDir, 'token-usage.json');
@@ -26,24 +46,47 @@ const usageLedger=fs.existsSync(usageFile)?JSON.parse(fs.readFileSync(usageFile,
 data.meta.tokenUsage = usageLedger ? summarizeUsage(usageLedger) : data.meta.pages?.length ? null : data.meta.tokenUsage || null;
 if(!data.meta.startedAt&&usageLedger){const starts=(usageLedger.stages||[]).map(s=>s.startedAt).filter(s=>typeof s==='string'&&!Number.isNaN(Date.parse(s))).sort();if(starts.length)data.meta.startedAt=starts[0];}
 const stateFile = path.join(runDir, 'state-plan.json');
-if (fs.existsSync(stateFile)) data.meta.statePlan = JSON.parse(fs.readFileSync(stateFile, 'utf8')).states || [];
+if (fs.existsSync(stateFile)) {
+  const plan=readJSON(stateFile);refreshStateSummary(runDir,data,plan);
+  data.meta.interactions=plan.interactions||null;
+  const questions=interactionQuestions(plan);
+  if(questions.length){data.meta.coverage||=[];data.meta.coverage.push({area:'Взаимодействия и состояния элементов',status:'not-checked',note:questions.join(' ')});}
+  for(const item of plan.interactions?.items||[])if(item.disposition==='exclude'&&item.exclusionKind!=='out-of-scope'){
+    data.meta.coverage||=[];data.meta.coverage.push({id:'unavailable:'+item.id,area:item.element+' / '+item.state,status:'not-checked',note:item.reason||'Нужно уточнить сценарий у пользователя.'});
+  }
+}
+const inventoryFile=path.join(runDir,'figma','design-inventory.json');
+if(fs.existsSync(inventoryFile)){
+  data.meta.designInventory=JSON.parse(fs.readFileSync(inventoryFile,'utf8'));
+  const {unresolvedDesign}=await import('./figma-inventory.mjs');
+  const unresolved=unresolvedDesign(data.meta.designInventory.entries||[],id=>fs.existsSync(path.join(runDir,'figma',`figma-${id}.json`)));
+  if(unresolved.length){data.meta.coverage||=[];data.meta.coverage.push({area:'Вложенные макеты и компоненты',status:'not-checked',note:`Не разобрано кандидатов: ${unresolved.length}. ${unresolved.slice(0,8).map(e=>e.name).join(', ')}`});}
+}
 for (const s of data.meta.statePlan || []) {
-  const pendingVisual = s.reviewMode === 'visual-hypothesis' && s.visualReview?.status !== 'checked';
-  if (s.required === false || s.status === 'captured' && !pendingVisual) continue;
+  const validation=stateEvidence(runDir,s);
+  const pendingVisual = s.visualReview?.status !== 'checked'||validation.stale||validation.reviewErrors.length;
+  if (s.required === false || validation.captured && !pendingVisual) continue;
   data.meta.coverage ||= [];
   const id = 'state-plan:' + s.id;
-  if (!data.meta.coverage.some(c => c.id === id)) data.meta.coverage.push({ id, area: `Состояние ${s.id}`, status: 'not-checked', note: s.ownerDecision ? `Ответ владельца: ${s.ownerDecision}` : pendingVisual ? 'Снимок есть, макета нет: визуальную целостность ещё нужно оценить, не пропускать состояние.' : s.question || 'Уточнить у пользователя сценарий, данные или доступ; состояние не проверено.' });
+  if (!data.meta.coverage.some(c => c.id === id)) data.meta.coverage.push({ id, area: `Состояние ${s.id}`, status: 'not-checked', note: [...validation.errors,...validation.reviewErrors].join('; ')||(s.ownerDecision ? `Ответ владельца: ${s.ownerDecision}` : pendingVisual ? 'Визуальную проверку нужно привязать к актуальному снимку состояния.' : s.question || 'Уточнить сценарий, данные или доступ; состояние не проверено.') });
 }
 const imageAuditFile = path.join(runDir, 'image-audit.json');
-if (fs.existsSync(imageAuditFile)) data.meta.imageAudit = JSON.parse(fs.readFileSync(imageAuditFile, 'utf8'));
+if (fs.existsSync(imageAuditFile)) {
+  data.meta.imageAudit = readJSON(imageAuditFile);
+}
+const imageCoverage=imageAuditCoverage(runDir);
+if(imageCoverage.errors.length){data.meta.coverage||=[];data.meta.coverage.push({area:'Изображения: содержимое и контейнер',status:'not-checked',note:imageCoverage.errors.slice(0,8).join(' ')})}
+const components=componentCoverage(runDir),componentFile=path.join(runDir,'component-audit.json');
+data.meta.componentAudit=fs.existsSync(componentFile)?readJSON(componentFile):null;
+data.meta.componentCoverage=components;
+if(components.present||components.errors.length){data.meta.coverage||=[];data.meta.coverage.push({area:'Компоненты по раскладкам: геометрия, шрифты, края',status:components.errors.length?'not-checked':'checked',note:`Блоков: ${components.items}. `+(components.errors.slice(0,8).join(' ')||'Конкретные свойства и наблюдения проверены по актуальным кадрам.')})}
 const images = {};
 const languageFile = path.join(runDir, 'language-review.json');
-if (fs.existsSync(languageFile)) {
-  const { runLanguage } = await import('./language-review.mjs');
-  const {total,pending} = runLanguage(runDir,'verify');
-  data.meta.languageReview = { total, reviewed: total-pending.length, complete: !pending.length };
+if (fs.existsSync(languageFile)||data.meta.reviewScope) {
+  const language=languageCoverage(runDir),total=language.total??0,reviewed=Math.max(0,total-(language.pending??0));
+  data.meta.languageReview = { total, reviewed, complete: !language.errors.length,errors:language.errors };
   data.meta.coverage ||= [];
-  data.meta.coverage.push({ area: 'Русский язык: источники ревью', status: pending.length?'not-checked':'checked', note: `${total-pending.length} из ${total} текстов; орфография, согласование и пунктуация проверяются агентом в контексте.` });
+  data.meta.coverage.push({ area: 'Русский язык: источники ревью', status: language.errors.length?'not-checked':'checked', note: language.errors.join(' ')||`${reviewed} из ${total} текстов; орфография, согласование и пунктуация проверяются агентом в контексте.` });
 }
 for (const w of data.meta.widths) {
   for (const key of ['figmaImg', 'pageImg', 'aImg', 'bImg', 'cImg', 'diffImg']) {
@@ -174,7 +217,7 @@ for (const f of data.findings) {
     // размер, названный словами («Высота кнопки 38 px»), а css про другое (flex) — тоже размерная линия
     // Значение — то, что относится к размеру и к ширине экрана этого кадра: в «На 768 px: ширина 720 px, …, Отступ слева
     // 24 px» для кадра 768 — 720, а не последнее число строки (было «Сайт 24px» — путало).
-    const sizeCss = [...(f.css || [])];
+    const sizeCss = [...(f.measuredCss || []),...(f.css || [])];
     const shotW = data.meta.widths.find(x => String(x.id ?? x.w) === String(shot))?.w;
     const pick = (text, word) => {
       const segs = String(text ?? '').replace(/\[\[(?:ok|bad|b):([^\]]*)\]\]/g, '$1').split(/\n|,\s(?=[А-ЯЁA-Zа-яё])/);
@@ -240,10 +283,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
   data.meta.runDir = path.resolve(runDir); data.meta.skillVersion = h.digest('hex').slice(0, 10);
   data.meta.skillRelease = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version;
 }
-const template = fs.readFileSync(path.join(here, '..', 'templates', 'report.html'), 'utf8');
+const template = fs.readFileSync(path.join(here, '..', 'templates', 'report.html'), 'utf8').replace(/\r\n/g,'\n');
 const safe = s => JSON.stringify(s).replace(/</g, '\\u003c');
 const html = template
   .replace('/*__DATA__*/null', safe(data))
+  .replace('/*__METRICS__*/null',reviewMetrics.toString())
   .replace('/*__IMAGES__*/null', safe(images))
   .replace('__TITLE__', 'Дизайн-ревью · ' + data.meta.title);
 const out = outArg || path.join(runDir, 'report.html');
@@ -252,7 +296,8 @@ const decFile = path.join(path.dirname(out), 'decisions.json');
 const saved = fs.existsSync(decFile) ? (() => { try { return JSON.parse(fs.readFileSync(decFile, 'utf8')).decisions; } catch { return null; } })() : null;
 const TAG = '<script type="application/json" id="decisions">';
 const html2 = saved && html.includes(TAG + '{}</script>') ? html.replace(TAG + '{}</script>', TAG + JSON.stringify(saved).replace(/</g, '\\u003c') + '</script>') : html;
-fs.writeFileSync(out, html2);
+if(path.resolve(out)===path.join(path.resolve(runDir),'report.html'))commitBuiltReport(runDir,html,data);
+else fs.writeFileSync(out, html2);
 const reviewRoot = path.resolve(out) === path.join(path.resolve(runDir), 'report.html') ? completeRevision(path.resolve(runDir)) : null;
 // «Открыть отчёт.cmd» — двойной клик: сервер отчёта + браузер, решения сохраняются в эту папку сами
 if (process.platform === 'win32') {
@@ -265,3 +310,4 @@ if (process.platform === 'win32') {
   }
 }
 console.log(out, (fs.statSync(out).size / 1048576).toFixed(1) + ' MB', enriched ? `· селекторы добавлены к ${enriched} свидетельствам` : '', relinked ? `· ссылки на макет уточнены: ${relinked}` : '', saved ? '· решения из decisions.json встроены' : '');
+}finally{releaseReport()}

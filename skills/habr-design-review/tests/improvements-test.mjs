@@ -135,12 +135,15 @@ try {
   assert.equal(img.image.objectFit, 'cover'); assert.equal(img.image.objectPosition, '20% 30%');
   const imageRun = path.join(tmp, 'image-run'); fs.mkdirSync(path.join(imageRun, 'page'), { recursive: true });
   fs.copyFileSync(path.join(capture, file), path.join(imageRun, 'page', file));
+  fs.copyFileSync(path.join(capture,file.replace(/\.json$/,'.png')),path.join(imageRun,'page',file.replace(/\.json$/,'.png')));
   script('image-audit.mjs', imageRun);
   assert.throws(() => script('image-audit.mjs', imageRun, 'verify'));
   const audit = JSON.parse(fs.readFileSync(path.join(imageRun, 'image-audit.json')));
   assert.equal(audit.images[0].status, 'pending');
   audit.images[0].status = 'checked'; audit.images[0].reference = 'Figma layer'; audit.images[0].evidence = ['figma.png', 'site.png'];
-  write(path.join(imageRun, 'image-audit.json'), audit); script('image-audit.mjs', imageRun, 'verify');
+  write(path.join(imageRun, 'image-audit.json'), audit);assert.throws(()=>script('image-audit.mjs',imageRun,'verify'));
+  audit.images[0].geometry={status:'checked',reference:'Figma image mask',evidence:[file.replace(/\.json$/,'.png')],note:'Size, mask and crop inspected',byShot:[{shot:'320',result:'matches',actualSize:[48,48],referenceSize:[48,48],note:'48px mask matches'}]};
+  write(path.join(imageRun,'image-audit.json'),audit);script('image-audit.mjs',imageRun,'verify');
   console.log('✓ live local capture: natural size vs display size, object-fit/position, explicit visual audit');
 } finally { await new Promise(resolve => server.close(resolve)); }
 console.log('All improvement checks passed. Isolated artifacts: ' + tmp);

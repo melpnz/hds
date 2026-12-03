@@ -12,6 +12,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import { resolveReviewRun } from './workspace-lib.mjs';
+import {readJSON,parseJSON} from './json-io.mjs';
+import {syncFeedback,reportContentRevision} from './feedback-state.mjs';
+import {reviewCoverageComplete} from './state-evidence.mjs';
+import {withReportLock} from './report-commit.mjs';
+import {feedbackData} from './feedback-data.mjs';
 
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : null; };
@@ -26,7 +31,10 @@ const serverState = path.join(runDir, '.report-server.json');
 const savedPort = (()=>{try{return JSON.parse(fs.readFileSync(serverState,'utf8')).port}catch{return null}})();
 const basePort = Number(opt('port')) || Number(savedPort) || 47000 + (parseInt(crypto.createHash('sha1').update(runDir.toLowerCase()).digest('hex').slice(0, 6), 16) % 1500);
 
-const readDecisions = () => { try { return JSON.parse(fs.readFileSync(decPath, 'utf8')).decisions || null; } catch { return null; } };
+const readDecisions = () => { try { return readJSON(decPath).decisions || null; } catch { return null; } };
+const readDocument=()=>fs.existsSync(decPath)?readJSON(decPath):{revision:0,decisions:null};
+const validFeedbackName=name=>typeof name==='string'&&/^feedback-[\w.-]+\.json$/.test(name);
+const stamp=(html,revision)=>{const tag=`<meta name="design-review-revision" content="${revision}">`;return /<meta name="design-review-revision"[^>]*>/.test(html)?html.replace(/<meta name="design-review-revision"[^>]*>/,tag):html.replace('</head>',tag+'</head>')};
 const writeAtomic = async (file, text) => {
   const tmp=file+'.tmp';await fs.promises.writeFile(tmp,text);
   for(let attempt=0;;attempt++){
@@ -51,17 +59,33 @@ const server = http.createServer(async (req, res) => {
     let body = ''; req.setEncoding('utf8');
     req.on('data', c => { body += c; if (body.length > 50e6) req.destroy(); });
     req.on('end', () => {
-      saveQueue=saveQueue.then(async()=>{try {
-        const p = JSON.parse(body);
+      saveQueue=saveQueue.then(()=>withReportLock(runDir,async()=>{try {
+        const p = parseJSON(body),previousDocument=readDocument(),currentRevision=previousDocument.revision||0,contentRevision=reportContentRevision(runDir);
+        if(!Number.isSafeInteger(p.baseRevision)||typeof p.contentRevision!=='string'){send(409,JSON.stringify({ok:false,rebuildRequired:true,revision:currentRevision}));return;}
+        const previousFeedback=validFeedbackName(previousDocument.feedbackName)&&fs.existsSync(path.join(runDir,previousDocument.feedbackName))?readJSON(path.join(runDir,previousDocument.feedbackName)):null;
+        const feedbackAligned=!previousDocument.feedbackName||previousFeedback?.revision===currentRevision&&previousFeedback?.contentRevision===contentRevision;
+        if(previousDocument.contentRevision===contentRevision&&feedbackAligned&&p.contentRevision===contentRevision&&JSON.stringify(p.decisions)===JSON.stringify(previousDocument.decisions)&&(!p.feedback||previousDocument.feedbackName===p.feedback.name)){
+          send(200,JSON.stringify({ok:true,savedAt:previousDocument.savedAt,revision:currentRevision,contentRevision,feedback:previousDocument.feedbackName||null}));return;
+        }
+        if(p.baseRevision!==undefined&&p.baseRevision!==currentRevision||p.contentRevision&&p.contentRevision!==contentRevision){send(409,JSON.stringify({ok:false,conflict:true,revision:currentRevision}));return;}
         if (!p.decisions || typeof p.decisions !== 'object' || Array.isArray(p.decisions)) throw new Error('нет решений');
         const savedAt = new Date().toISOString();
-        await writeAtomic(decPath, JSON.stringify({ savedAt, decisions: p.decisions }, null, 1));
-        const previous=fs.readFileSync(reportPath,'utf8'),next=embed(previous,p.decisions);
-        if(next!==previous)await writeAtomic(reportPath,next);
+        const revision=currentRevision+1;
+        const previous=fs.readFileSync(reportPath,'utf8'),next=stamp(embed(previous,p.decisions),revision);
         let feedback = null;
-        if (p.feedback?.name && /^feedback-[\w.-]+\.json$/.test(p.feedback.name)) { await writeAtomic(path.join(runDir, p.feedback.name), JSON.stringify(p.feedback.data, null, 1)); feedback = p.feedback.name; }
-        send(200, JSON.stringify({ ok: true, savedAt, feedback }));
-      } catch (e) { send(500, JSON.stringify({ ok: false, error: e.message })); }}).catch(()=>{});
+        const available=fs.readdirSync(runDir).filter(validFeedbackName);
+        const feedbackName=validFeedbackName(p.feedback?.name)?p.feedback.name:validFeedbackName(previousDocument.feedbackName)?previousDocument.feedbackName:available.length===1?available[0]:null;
+        if(feedbackName){
+          const target=path.join(runDir,feedbackName),seed=p.feedback?.name===feedbackName?p.feedback.data||{}:fs.existsSync(target)?readJSON(target):{};
+          const data=feedbackData(runDir);
+          data.meta.reviewCoverageComplete=reviewCoverageComplete(runDir);
+          await writeAtomic(target,JSON.stringify(syncFeedback(seed,data,p.decisions,{revision,contentRevision,savedAt}),null,1));feedback=feedbackName;
+        }
+        if(next!==previous)await writeAtomic(reportPath,next);
+        // Commit marker last. A partial write is detectable by the revision on every artifact.
+        await writeAtomic(decPath, JSON.stringify({ savedAt, revision,contentRevision,feedbackName:feedback, decisions: p.decisions }, null, 1));
+        send(200, JSON.stringify({ ok: true, savedAt, revision,contentRevision, feedback }));
+      } catch (e) { send(500, JSON.stringify({ ok: false, error: e.message })); }})).catch(e=>send(500,JSON.stringify({ok:false,error:e.message})));
     });
     return;
   }
@@ -71,12 +95,15 @@ const server = http.createServer(async (req, res) => {
   if (!file.startsWith(runDir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(404, 'not found', 'text/plain');
   if (file === reportPath) {
     await saveQueue;
+    return withReportLock(runDir,async()=>{
     let html = fs.readFileSync(file, 'utf8');
     const dec = readDecisions(); if (dec) html = embed(html, dec); // самые свежие решения — из decisions.json
     let savedAt=fs.statSync(reportPath).mtime.toISOString();
     try{savedAt=JSON.parse(fs.readFileSync(decPath,'utf8')).savedAt||savedAt}catch{}
-    html = html.replace('<head>', `<head><script>window.DR_SERVER=${JSON.stringify({ token,savedAt })}</script>`);
+    const document=readDocument();
+    html = stamp(html,document.revision||0).replace('<head>', `<head><script>window.DR_SERVER=${JSON.stringify({ token,savedAt,revision:document.revision||0,contentRevision:reportContentRevision(runDir) })}</script>`);
     return send(200, html, MIME['.html']);
+    }).catch(e=>send(500,JSON.stringify({ok:false,error:e.message})));
   }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);

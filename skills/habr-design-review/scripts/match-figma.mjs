@@ -4,10 +4,14 @@
 // Сопоставляются тексты интерфейса (не данные), затем их контейнеры; сравниваются типографика, цвет, отступы,
 // скругления, фон, рамки. Одинаковые расхождения группируются. Данные (статьи, цены, имена) не сравниваются.
 import fs from 'node:fs';
+import {scopeSource,readScope,checkReferenceFrame} from './review-scope.mjs';
+import {explainTextPairs} from './review-diagnostics.mjs';
 import path from 'node:path';
 import { lintFigma } from './figma-lint.mjs';
 import { PNG } from 'pngjs';
 import { auditDetails } from './detail-audit.mjs';
+import { createContextMatcher } from './context-match.mjs';
+import {withPlaceholders} from './placeholder-elements.mjs';
 
 // Где на снимке реально начинаются буквы текста (axis 'x' — левый край, 'y' — верхний): первый столбец/строка внутри
 // рамки текста, где цвет заметно отличается от фона рядом. Нужен для пограничных отступов (≤ 3 px), когда рамки
@@ -115,10 +119,10 @@ const sameFile = (a, b) => { try { const sa = fs.statSync(a), sb = fs.statSync(b
 const shots = figFiles.map(f => ({ suffix: f.slice(6, -5), fig: path.join(figDir, f) })).map(s => {
   const own = path.join(pageDir, `page-${s.suffix}.json`), w = parseInt(s.suffix, 10), hasState = /^\d+-/.test(s.suffix), base = baseOf(w);
   const plan = statePlan.find(p => p.id === s.suffix);
-  const mapped = plan?.kind === 'fragment' && plan.pageShot ? path.join(pageDir, `page-${plan.pageShot}.json`) : null;
+  const mapped = plan?.pageShot ? path.join(pageDir, `page-${plan.pageShot}.json`) : null;
   const chosen = mapped || own;
   let data = null; try { data = JSON.parse(fs.readFileSync(chosen, 'utf8')); } catch { }
-  if (data && !data.stepErrors?.length && data.stateReached !== false) return { ...s, page: chosen, fragment: !!mapped || hasState && base && base !== own && sameFile(own, base) };
+  if (data && !data.stepErrors?.length && data.stateReached !== false) return { ...s, page: chosen, fragment: plan?.kind==='fragment' || hasState && base && base !== own && sameFile(own, base) };
   const note = `Состояние ${s.suffix} не снято или не достигнуто. Уточнить у пользователя, как его открыть; стартовым экраном не заменять.`;
   console.error('  ' + note);
   unresolvedStates.push({ id: s.suffix, w, status: 'needs-clarification', question: plan?.question || note, ownerDecision: plan?.ownerDecision || null });
@@ -127,9 +131,11 @@ const shots = figFiles.map(f => ({ suffix: f.slice(6, -5), fig: path.join(figDir
 if (!shots.length) { console.error('Нет пар figma-*.json ↔ page-*.json в', run); process.exit(1); }
 
 const findingsRaw = [], widths = [], coverage = [], matches = [], debug = {}, lintRaw = [], tokenSystems = [], detailFindings = [];
+const diagnostics = opt('diagnostics') === true || process.argv.includes('--diagnostics') ? {} : null;
 for (const shot of shots) {
-  const F = JSON.parse(fs.readFileSync(shot.fig, 'utf8')), P = JSON.parse(fs.readFileSync(shot.page, 'utf8'));
+  const F = scopeSource(run,'figma',JSON.parse(fs.readFileSync(shot.fig, 'utf8'))), P = scopeSource(run,'page',JSON.parse(fs.readFileSync(shot.page, 'utf8')));
   const w = F.frame?.w || P.width, state = P.state || 'default', sid = shot.suffix;
+  checkReferenceFrame(readScope(run),sid,F.frame?.id);
   widths.push({ id: sid, w, state, aImg: `figma/figma-${sid}.png`, bImg: `page/${path.basename(shot.page, '.json')}.png`, ...(shot.fragment ? { fragment: true } : {}) });
   // Обрезанное рамкой фрейма (REST отдаёт и то, что ниже границы) на макете не видно — не сравниваем.
   const fh = F.frame?.h || Infinity;
@@ -143,20 +149,22 @@ for (const shot of shots) {
     return els.filter(e => pred(e) || roots.some(r => r.path && e.path ? String(e.path).startsWith(String(r.path) + (/ \/ /.test(r.path) ? ' / ' : '>')) : inBox(r.box, e.box))); };
   // несколько вариантов через «|» (в вариантах макета слои называются по-разному)
   const anyOf = (k, t) => k.toLowerCase().split('|').map(x => x.trim()).filter(Boolean).some(x => t.toLowerCase().includes(x));
-  if (opt('scope-figma')) { const s = inScope(F.elements, e => anyOf(opt('scope-figma'), `${e.name || ''} ${e.path || ''}`)); if (s) F.elements = s; else console.error(`⚠ ${w} px${state !== 'default' ? ' · ' + state : ''}: в макете нет слоя «${opt('scope-figma')}» — сравниваю весь фрейм`); }
-  if (opt('scope-site')) { const s = inScope(P.elements, e => anyOf(opt('scope-site'), `${e.sel || ''} ${e.cls || ''}`)); if (s) P.elements = s; else console.error(`⚠ ${w} px${state !== 'default' ? ' · ' + state : ''}: на сайте нет элемента «${opt('scope-site')}» — сравниваю всю страницу`); }
+  if (opt('scope-figma')) { const s = inScope(F.elements, e => anyOf(opt('scope-figma'), `${e.name || ''} ${e.path || ''}`)); if (s) F.elements = s; else throw Error('Figma scope root not found; ask the user instead of comparing the entire frame'); }
+  if (opt('scope-site')) { const s = inScope(P.elements, e => anyOf(opt('scope-site'), `${e.sel || ''} ${e.cls || ''}`)); if (s) P.elements = s; else throw Error('Site scope root not found; ask the user instead of comparing the entire page'); }
   // В компоненте тексты с цифрами («до -60% скидка») — интерфейс, а не данные: в режиме компонента сравниваем все тексты
-  const scoped = !!(opt('scope-figma') || opt('scope-site'));
+  const scoped = !!(readScope(run)?.mode==='components'||opt('scope-figma') || opt('scope-site'));
   const isUi = t => scoped ? norm(t).length >= 2 && /[a-zа-я]/i.test(t) : isUiText(t);
   lintRaw.push(...lintFigma(F, { sid, w, state, tokens: Object.values(figVars).filter(v => /^#/.test(v.value || '')).map(v => ({ name: v.name, value: v.value })) }));
   const fTexts = F.elements.filter(e => e.kind === 'text' && isUi(e.text));
+  P.elements=withPlaceholders(P.elements);
   const pTexts = P.elements.filter(e => e.text && isUi(e.text));
+  const identity = createContextMatcher(F,P);
   const pBy = new Map(); for (const e of pTexts) { const k = norm(e.text); if (!pBy.has(k)) pBy.set(k, []); pBy.get(k).push(e); }
   const fCount = new Map(); for (const e of fTexts) fCount.set(norm(e.text), (fCount.get(norm(e.text)) || 0) + 1);
 
   // 1) уникальные точные совпадения → общий сдвиг страницы относительно макета
   const pairs = [], usedP = new Set(), usedF = new Set();
-  for (const f of fTexts) { const c = pBy.get(norm(f.text)); if (c?.length === 1 && fCount.get(norm(f.text)) === 1) { pairs.push({ f, p: c[0], how: 'exact' }); usedP.add(c[0]); usedF.add(f); } }
+  for (const f of fTexts) { const c = pBy.get(norm(f.text)); if (c?.length === 1 && fCount.get(norm(f.text)) === 1) { if(!identity.compatible(f,c[0]).ok){geometryWarnings.push({shot:sid,figmaNode:f.id,selector:c[0].sel,reason:'Одинаковая подпись в разных секциях/типах карточек; пара отклонена.'});continue;} pairs.push({ f, p: c[0], how: 'exact' }); usedP.add(c[0]); usedF.add(f); } }
   const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
   if (shot.fragment && pairs.length >= 3) {
     const mx = med(pairs.map(q => tb(q.p).x - q.f.box.x)), my = med(pairs.map(q => tb(q.p).y - q.f.box.y));
@@ -179,7 +187,9 @@ for (const shot of shots) {
   const fragAnchored = shot.fragment && pairs.length >= 3;
   if (!shot.fragment || fragAnchored) for (const f of fTexts) {
     if (usedF.has(f)) continue;
-    const c = (pBy.get(norm(f.text)) || []).filter(p => !usedP.has(p)).sort((a, b) => posCost(f, a) - posCost(f, b))[0];
+    const candidates = (pBy.get(norm(f.text)) || []).filter(p => !usedP.has(p)&&identity.compatible(f,p).ok).sort((a, b) => posCost(f, a) - posCost(f, b));
+    const c = candidates[0];
+    if(candidates[1]&&Math.abs(posCost(f,c)-posCost(f,candidates[1]))<4){geometryWarnings.push({shot:sid,figmaNode:f.id,reason:'Неоднозначные одинаковые подписи: подтвердить родительский блок перед сравнением.'});continue;}
     // по горизонтали допуск жёстче: одинаковый текст в другой колонке («Москва» в фильтре и в карточке) — другой элемент
     const yOk = !shot.fragment || (c && Math.abs(tb(c).y - f.box.y - localShift(f)[1]) < 150);
     if (c && yOk && posCost(f, c) < 600 && Math.abs(tb(c).x - f.box.x - localShift(f)[0]) < xTol) { pairs.push({ f, p: c, how: 'exact' }); usedP.add(c); usedF.add(f); }
@@ -187,7 +197,7 @@ for (const shot of shots) {
   if (!shot.fragment) for (const f of fTexts) {
     if (usedF.has(f) || norm(f.text).length < 5) continue;
     let best = null;
-    for (const p of pTexts) { if (usedP.has(p) || norm(p.text) === norm(f.text) || Math.abs(tb(p).x - f.box.x - localShift(f)[0]) >= xTol) continue; const s = sim(f.text, p.text); if (s >= 0.72 && posCost(f, p) < 400 && (!best || s - posCost(f, p) / 2000 > best.s - posCost(f, best.p) / 2000)) best = { p, s }; }
+    for (const p of pTexts) { if (usedP.has(p) || !identity.compatible(f,p).ok || norm(p.text) === norm(f.text) || Math.abs(tb(p).x - f.box.x - localShift(f)[0]) >= xTol) continue; const s = sim(f.text, p.text); if (s >= 0.72 && posCost(f, p) < 400 && (!best || s - posCost(f, p) / 2000 > best.s - posCost(f, best.p) / 2000)) best = { p, s }; }
     if (best) { pairs.push({ f, p: best.p, how: 'similar', s: best.s }); usedP.add(best.p); usedF.add(f); }
   }
 
@@ -437,7 +447,12 @@ for (const shot of shots) {
     const names = [...new Set(uniq.map(it => it.pair.label || it.pair.f.text || it.fEl.name))];
     findingsRaw.push({ g, uniq, names, sid, w, state });
   }
+  geometryWarnings.push(...identity.uncertainties.map(x=>({shot:sid,...x})));
   debug[sid] = pairs.map(q => ({ how: q.how, text: q.f.text, fig: bx(q.f.box), figId: q.f.id, page: bx(tb(q.p)), sel: q.p.sel, pageText: q.p.text }));
+  if(diagnostics){
+    const warnings=new Map(geometryWarnings.filter(x=>x.shot===sid&&x.figmaNode).map(x=>[x.figmaNode,x.reason]));
+    diagnostics[sid]=explainTextPairs(fTexts,pairs,f=>pBy.get(norm(f.text))||[],identity,usedP,posCost,warnings);
+  }
   const fUi = fTexts.length, missing = fTexts.filter(f => !usedF.has(f));
   coverage.push({ area: `Тексты интерфейса, ${w} px${state !== 'default' ? ' · ' + state : ''}`, widths: [w], status: 'checked',
     note: `сопоставлено ${pairs.length} из ${fUi} текстов интерфейса (точно ${pairs.filter(q => q.how === 'exact').length}, похоже ${pairs.filter(q => q.how === 'similar').length}); контейнеров сравнено ${doneC.size}; расстояний между соседями ${gapsN}; пары — в match-pairs.json` });
@@ -546,5 +561,6 @@ fs.writeFileSync(path.join(run, outFile), JSON.stringify(report, null, 1));
 if (!opt('out') && outFile !== 'findings.auto.json') fs.writeFileSync(path.join(run, 'findings.auto.json'), JSON.stringify(report, null, 1));
 // Пары «текст макета ↔ элемент сайта» — для проверки агентом, что сопоставление осмысленное.
 fs.writeFileSync(path.join(run, 'match-pairs.json'), JSON.stringify(debug, null, 1));
+if(diagnostics)fs.writeFileSync(path.join(run,'match-diagnostics.json'),JSON.stringify(diagnostics,null,2));
 console.log(`${findings.length} находок → ${path.join(run, outFile)}`);
 for (const c of coverage) console.log('  ' + c.area + ': ' + c.note);

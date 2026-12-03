@@ -56,6 +56,20 @@ write(path.join(root,'findings.json'),{meta:{},findings:[{id:'existing'}]});
 runLanguage(root,'init');const ledgerPath=path.join(root,'language-review.json');let ledger=JSON.parse(fs.readFileSync(ledgerPath));assert.equal(ledger.items.length,4);assert.equal(runLanguage(root,'verify').pending.length,4);assert.throws(()=>runLanguage(root,'apply'),/incomplete/);
 for(const i of ledger.items){i.status='checked';if(i.text==='1 сутки'){Object.assign(i,{status:'issue',category:'agreement',suggestion:'одни сутки',reason:'Согласование числительного.',issueKey:'days'});}if(i.text==='брендированый профиль')Object.assign(i,{status:'issue',category:'spelling',suggestion:'брендированный профиль',reason:'Пропущена н.'});}
 write(ledgerPath,ledger);runLanguage(root,'apply');const generated=JSON.parse(fs.readFileSync(path.join(root,'findings.json')));assert(generated.findings.some(f=>f.id==='existing'));assert.equal(generated.findings.filter(f=>f.basis==='language-review').length,2);assert(languageFindings(ledger).some(f=>f.kind==='bug'&&f.alsoMockup));assert(languageFindings(ledger).some(f=>f.kind==='mockup'));
+const curated=generated.findings.pop();
+Object.assign(curated,{title:'Curated title',area:'Course block',selector:'.curated',short:'Curated summary'});
+generated.findings.unshift(curated);
+write(path.join(root,'findings.json'),generated);
+ledger.items.find(item=>curated.languageSources.includes(item.source)&&curated.observation.text.some(text=>text.text===item.text)).contexts.push({source:curated.languageSources[0],shot:'768',id:'fresh-context'});
+write(ledgerPath,ledger);
+runLanguage(root,'apply');
+const reapplied=JSON.parse(fs.readFileSync(path.join(root,'findings.json'))).findings[0];
+assert.equal(reapplied.id,curated.id);
+assert.equal(reapplied.title,'Curated title');
+assert.equal(reapplied.area,'Course block');
+assert.equal(reapplied.selector,'.curated');
+assert.equal(reapplied.short,'Curated summary');
+assert(reapplied.languageContexts.some(context=>context.id==='fresh-context'));
 runLanguage(root,'init');assert.equal(runLanguage(root,'verify').pending.length,0);
 const changed=JSON.parse(fs.readFileSync(path.join(root,'page/page-1024.json')));changed.elements.push(pt(3,'Новый текст',20,80));write(path.join(root,'page/page-1024.json'),changed);assert.equal(runLanguage(root,'verify').pending.length,1);
 // Browser extraction is real: inline spans, single symbols, fractional pixels and pseudo content.

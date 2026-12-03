@@ -27,7 +27,7 @@ let n = 0;
 for (const e of elements.filter(inside)) {
   if (onlyText && !e.text && !['a', 'button', 'input', 'img'].includes(e.tag)) continue;
   const b = e.box;
-  console.log(`${e.tag.padEnd(7)} [${b.x},${b.y},${b.width},${b.height}]`.padEnd(32) + ` ${e.text ? '"' + e.text.slice(0, 30) + '"' : ''}`.padEnd(34) + ' ' + st(e.style) + `\n${' '.repeat(9)}sel: ${e.sel || e.path}${e.selN > 1 ? ' ×' + e.selN : ''}`);
+  console.log(`${String(e.tag||e.kind||'layer').padEnd(7)} [${b.x},${b.y},${b.width},${b.height}]`.padEnd(32) + ` ${e.text ? '"' + e.text.slice(0, 30) + '"' : ''}`.padEnd(34) + ' ' + st(e.style||{}) + `\n${' '.repeat(9)}sel: ${e.sel || e.path || e.name || e.id}${e.selN > 1 ? ' ×' + e.selN : ''}`);
   if (++n >= max) { console.log(`… ещё элементы — сузьте область или увеличьте --max`); break; }
 }
 if (!n) console.log('В области нет элементов.');
