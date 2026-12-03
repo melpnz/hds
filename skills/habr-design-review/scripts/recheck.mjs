@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allocateRecheck } from './workspace-lib.mjs';
+import { inheritPriorityScope } from './review-scope.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const pos = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && rest[i - 1].startsWith('--')));
@@ -98,12 +99,16 @@ function plan() {
   });
   // страницы и съёмка
   const used = [...new Set(items.map(i => i.page))];
-  const P = pages.filter(p => used.includes(p.id || '')).map(p => {
+  const P = pages.filter(p => {
+    const scopeFile=path.join(pageDir(p.id),'review-scope.json');
+    return used.includes(p.id || '') || (fs.existsSync(scopeFile) && readJson(scopeFile).priorities?.length);
+  }).map(p => {
     // все ширины, на которых страница снималась в ревью, а не только ширины находок: правка адаптива ломает соседние
     // ширины (nowrap для 1200 сжал сортировку на 1024)
     const dir = pageDir(p.id), widths = [...new Set([...O.meta.widths.filter(w => (w.page || '') === (p.id || '')).map(w => w.w), ...items.filter(i => i.page === (p.id || '')).flatMap(i => i.evidence.map(e => e.w))].filter(Boolean))].sort((a, b) => b - a);
     const nd = path.join(newRun, p.id || '');
     fs.mkdirSync(path.join(nd, 'page'), { recursive: true });
+    inheritPriorityScope(dir,nd);
     // макет страницы — в новый прогон (match-figma ищет расхождения, в том числе новые)
     if (fs.existsSync(path.join(dir, 'figma'))) fs.cpSync(path.join(dir, 'figma'), path.join(nd, 'figma'), { recursive: true });
     const scen = ['states.json', 'scenario.json'].map(f => path.join(dir, f)).find(fs.existsSync) || ['states.json'].map(f => path.join(origRun, f)).find(fs.existsSync);

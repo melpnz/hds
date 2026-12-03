@@ -27,9 +27,35 @@ export function readScope(run){
   return scope;
 }
 
-export function priorityQuestions(scope,items){
+export function inheritPriorityScope(origin,run){
+  const file=path.join(run,'review-scope.json');
+  if(fs.existsSync(file))return;
+  const previous=path.join(origin,'review-scope.json');
+  if(!fs.existsSync(previous)||!readJSON(previous).priorities?.length)return;
+  const scope=readScope(origin);
+  fs.mkdirSync(run,{recursive:true});
+  fs.writeFileSync(file,JSON.stringify(scope,null,2),{flag:'wx'});
+}
+
+export function priorityQuestions(scope,items,run){
   const missing=[];
+  if(!scope?.priorities?.length)return missing;
+  const report=path.join(run,'findings.json'),page=path.join(run,'page');
+  const shots=new Map();
+  if(fs.existsSync(report)){
+    for(const entry of readJSON(report).meta?.widths||[]){
+      if(!entry.page&&Number(entry.w)>0)shots.set(String(entry.id),Number(entry.w));
+    }
+  }
+  if(fs.existsSync(page))for(const file of fs.readdirSync(page)){
+    const match=/^page-((\d+)(?:-[\w-]+)?)\.json$/.exec(file);
+    if(match&&!shots.has(match[1]))shots.set(match[1],Number(match[2]));
+  }
   for(const block of scope?.priorities||[]){
+    const covered=new Set(block.layouts.map(layout=>shots.get(layout.shot)));
+    for(const width of new Set(shots.values())){
+      if(!covered.has(width))missing.push(`${block.label} / ${width} px: выбрать кадр и проверить части целевого блока.`);
+    }
     for(const {shot,parts} of block.layouts){
       for(const part of parts){
         const found=items.some(({spec,checks})=>spec?.priority===block.id&&spec?.part===part&&(spec.pageShot||spec.shot)===shot&&checks?.length);
@@ -71,6 +97,11 @@ if(isMain(import.meta.url)){
   const file=path.join(run,'review-scope.json');
   if(action==='init'){if(fs.existsSync(file))throw Error('Scope already exists');fs.mkdirSync(run,{recursive:true});fs.writeFileSync(file,JSON.stringify({schema:'design-review-scope/1',status:'pending'},null,2));console.log(JSON.stringify({status:'ask-user',question:'What changed, and should the rest of the page be inspected?'}));}
   else if(action==='set'){if(!plan)throw Error('Pass a plan with the explicit user statement');const value=readJSON(plan);const old=fs.existsSync(file)?fs.readFileSync(file):null;fs.writeFileSync(file,JSON.stringify(value,null,2));try{readScope(run)}catch(e){if(old)fs.writeFileSync(file,old);else fs.unlinkSync(file);throw e;}console.log(JSON.stringify({status:'confirmed',mode:value.mode}));}
+  else if(action==='inherit'){
+    if(!plan||!fs.statSync(plan).isDirectory())throw Error('Pass the previous run directory');
+    inheritPriorityScope(plan,run);
+    console.log(JSON.stringify(readScope(run)||{status:'no-prior-priorities',question:'Recover the target block from the original user task'}));
+  }
   else if(action==='get')console.log(JSON.stringify(readScope(run)||{status:'legacy-unset',question:'Ask the user if the task does not already specify scope'}));
   else throw Error('Unknown scope action');
 }

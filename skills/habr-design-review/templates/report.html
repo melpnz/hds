@@ -914,7 +914,7 @@ function valCells(f){
 }
 // совместимость: одна строка таблицы из всех значений
 const valRows=f=>{const c=valCells(f);return c.b.length||c.a.length?[[c.b.join(', '),c.a.join(', ')]]:[]};
-const selOf=f=>f.evidence[0]?.dev?.b?.sel||f.evidence[0]?.dev?.a?.sel;
+const selOf=f=>f.evidence?.[0]?.dev?.b?.sel||f.evidence?.[0]?.dev?.a?.sel;
 // в блок CSS — только настоящие CSS-свойства («width (иконка)» — не CSS)
 const cssOf=f=>{const real=(f.css||[]).filter(c=>/^-?[a-z][a-z-]*$/.test(c.prop||''));return real.length?`${f.selector||selOf(f)||''} {\n${real.map(c=>`  ${c.prop}: ${c.a}; /* ${L.b}: ${c.b} */`).join('\n')}\n}`:''};
 const evOfF=f=>f.evidence[state.ev[f.id]??0]||f.evidence[0];
@@ -922,18 +922,18 @@ const evOfF=f=>f.evidence[state.ev[f.id]??0]||f.evidence[0];
 const changesOf=f=>(f.css||[]).filter(c=>/^-?[a-z][a-z-]*$/.test(c.prop||'')).map(c=>({prop:c.prop,from:mPlain(c.b),to:mPlain(c.a)}));
 const whereOf=f=>{const sel=f.selector||selOf(f);const cls=f.evidence[0]?.dev?.b?.cls;return {sel,cls:cls&&cls.length<=160?cls:null}};
 // CSS и «Что поменять» в задачу — только если включено в «Отчёте» (дизайнер обычно убирает — путает фронтенд)
-let DEV_CSS=false;try{DEV_CSS=localStorage.getItem('dr-devcss')==='1'}catch{}
-const devLinesWiki=f=>{const ch=changesOf(f),css=cssOf(f);return DEV_CSS?(ch.length?`\n*Что поменять:* ${ch.map(c=>`{{${c.prop}}}: ${c.from} → *${c.to}*`).join('; ')}`:'')+(css?`\n{code:css}\n${css}\n{code}`:''):''};
+
+const devLinesWiki=f=>{const ch=changesOf(f),css=cssOf(f);return (ch.length?`\n*Что поменять:* ${ch.map(c=>`{{${c.prop}}}: ${c.from} → *${c.to}*`).join('; ')}`:'')+(css?`\n{code:css}\n${css}\n{code}`:'')};
 const OVR={fills:'заливка',strokes:'обводка',strokeWeight:'толщина обводки',cornerRadius:'скругление',rectangleCornerRadii:'скругление',effects:'тени',opacity:'прозрачность',fontSize:'кегль',fontName:'шрифт',fontWeight:'начертание',lineHeight:'межстрочный',letterSpacing:'трекинг',textCase:'регистр',itemSpacing:'gap',paddingLeft:'отступы',paddingRight:'отступы',paddingTop:'отступы',paddingBottom:'отступы',visible:'скрытые слои'};
 const compOf=f=>{const c=evOfF(f)?.figmaNode?.comp;if(!c||!c.lib||!c.url)return null;const ch=[...new Set((c.custom||[]).map(x=>OVR[x]||x))];return {name:c.name,url:c.url,changed:ch}};
 const compLine=(f,fmt)=>{const c=compOf(f);if(!c)return null;const tail=c.changed.length?` (в макете изменён: ${c.changed.join(', ')})`:'';return fmt==='wiki'?`Компонент: [${c.name}|${c.url}]${tail}`:fmt==='md'?`Компонент: [${c.name}](${c.url})${tail}`:`Компонент: <a href="${esc(c.url)}">${esc(c.name)}</a>${esc(tail)}`};
 function jiraTextOf(f,lvl='h1',num=''){
-  if(textOnlyReport(f))return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}${f.fix?'\n\n'+mWiki(f.fix):''}${f.basis==='language-review'?'\n\nГде: '+(f.languageContexts||[]).slice(0,8).map(c=>`${c.source} · ${c.shot} · ${c.selector||c.path||c.id}`).join('; '):''}${decisions[f.id]?.note?'\n\n'+decisions[f.id].note:''}`;
+  if(textOnlyReport(f))return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}${f.fix?'\n\n'+mWiki(f.fix):''}${f.basis==='language-review'?'\n\nГде: '+(f.languageContexts||[]).slice(0,8).map(c=>`${c.source} · ${c.shot} · ${c.selector||c.path||c.id}`).join('; '):''}${decisions[f.id]?.note?'\n\n'+decisions[f.id].note:''}${devLinesWiki(f)}`;
   const ev=evOfF(f),bu=bUrl(ev),au=aUrl(ev),sel=f.selector||selOf(f),note=decisions[f.id]?.note,c=valCells(f);
   const cell=(u,t,lines)=>[u?`[${t}|${u}]`:t,...lines.map(mWiki)].join(' \\\\ ');
   const cl=compLine(f,'wiki');
-  const showWhere=!(DEV_CSS&&cssOf(f));
-  if (!shotInfo(ev.shot)?.aImg) return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n${cell(bu,L.b,c.b)}\nМакета состояния нет.${improvementStatus(f)}${sel?`\n\n*Где:* {{${sel}}}`:''}${note&&note!==shortOf(f)?`\n\nРешение дизайнера: ${note}`:''}`;
+  const showWhere=!(cssOf(f));
+  if (!shotInfo(ev.shot)?.aImg) return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n${cell(bu,L.b,c.b)}\nМакета состояния нет.${improvementStatus(f)}${sel?`\n\n*Где:* {{${sel}}}`:''}${note&&note!==shortOf(f)?`\n\nРешение дизайнера: ${note}`:''}${devLinesWiki(f)}`;
   return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n|${cell(bu,L.b,c.b)}|${cell(au,L.a,cl?[...c.a,cl]:c.a)}|${sel&&showWhere?`\n\n*Где:* {{${sel}}}`:''}${devLinesWiki(f)}${note?`\n\n${note}`:''}`;
 }
 const jiraTextMissed=it=>`h3. ${it.title}\n${it.desc||''}${it.site?`\n*${L.b}:* ${it.site}`:''}${it.figma?`\n*${L.a}:* ${it.figma}`:''}`;
@@ -977,14 +977,15 @@ ${L.a}: ${au}`}};
 // Jira и похожие редакторы выкидывают картинки, встроенные в вставленный текст (data:) — поэтому текст и картинка
 // копируются отдельно: «1. Текст задачи», затем «2. Картинка» (вставляется как файл-вложение).
 // imgs: {site, fig} — dataURL картинок для первой строки таблицы (в «Отчёте»); без них строки картинок нет
+function devLinesHTML(f){const ch=changesOf(f),css=cssOf(f);return `${ch.length?`<p><b>Что поменять:</b> ${ch.map(x=>`<code>${esc(x.prop)}</code>: ${esc(x.from)} → <b>${esc(x.to)}</b>`).join('; ')}</p>`:''}${css?`<pre>${esc(css)}</pre>`:''}`}
 function jiraHTMLOf(f,imgs,lvl='h1',num=''){
-  if(textOnlyReport(f)){const ev=f.evidence?.[0],url=f.kind==='mockup'?(ev?aUrl(ev):null)||DATA.meta.figmaUrl:(ev?bUrl(ev):null)||DATA.meta.testUrl;return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${f.fix?`<p>${mHTML(f.fix)}</p>`:''}${f.basis==='language-review'?devHTML(f):''}${url?`<p><a href="${esc(url)}">${f.kind==='mockup'?'Открыть макет':'Открыть страницу'}</a></p>`:''}${decisions[f.id]?.note?`<p>${esc(decisions[f.id].note)}</p>`:''}`}
+  if(textOnlyReport(f)){const ev=f.evidence?.[0],url=f.kind==='mockup'?(ev?aUrl(ev):null)||DATA.meta.figmaUrl:(ev?bUrl(ev):null)||DATA.meta.testUrl;return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${f.fix?`<p>${mHTML(f.fix)}</p>`:''}${f.basis==='language-review'?devHTML(f):''}${url?`<p><a href="${esc(url)}">${f.kind==='mockup'?'Открыть макет':'Открыть страницу'}</a></p>`:''}${decisions[f.id]?.note?`<p>${esc(decisions[f.id].note)}</p>`:''}${devLinesHTML(f)}`}
   const ev=evOfF(f),bu=bUrl(ev),au=aUrl(ev),sel=f.selector||selOf(f),note=decisions[f.id]?.note,c=valCells(f),cell='style="border:1px solid #ccc;padding:6px 10px;vertical-align:top"';
   const lk=(u,t)=>u?`<a href="${esc(u)}">${esc(t)}</a>`:esc(t);
   const td=(u,t,lines,extra)=>`<td ${cell}>${[lk(u,t),...lines.map(mHTML),...(extra?[extra]:[])].join('<br>')}</td>`;
-  const ch=changesOf(f),css=cssOf(f);
-  if (!shotInfo(ev.shot)?.aImg) return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${imgs?`<p><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></p>`:''}<p>${lk(bu,L.b)}${c.b.length?'<br>'+c.b.map(mHTML).join('<br>'):''}</p><p>Макета состояния нет.${improvementStatus(f)}</p>${sel?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${note&&note!==shortOf(f)?`<p><b>Решение дизайнера:</b> ${esc(note)}</p>`:''}`;
-  return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p><table style="border-collapse:collapse">${imgs?`<tr><td ${cell}><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></td><td ${cell}><img src="${imgs.fig}"${imgs.fw?` width="${imgs.fw}"`:''}></td></tr>`:''}<tr>${td(bu,L.b,c.b)}${td(au,L.a,c.a,compLine(f,'html'))}</tr></table>${sel&&!(DEV_CSS&&css)?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${DEV_CSS&&ch.length?`<p><b>Что поменять:</b> ${ch.map(x=>`<code>${esc(x.prop)}</code>: ${esc(x.from)} → <b>${esc(x.to)}</b>`).join('; ')}</p>`:''}${DEV_CSS&&css?`<pre>${esc(css)}</pre>`:''}${note?`<p>${esc(note)}</p>`:''}`;
+  const css=cssOf(f);
+  if (!shotInfo(ev.shot)?.aImg) return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${imgs?`<p><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></p>`:''}<p>${lk(bu,L.b)}${c.b.length?'<br>'+c.b.map(mHTML).join('<br>'):''}</p><p>Макета состояния нет.${improvementStatus(f)}</p>${sel?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${note&&note!==shortOf(f)?`<p><b>Решение дизайнера:</b> ${esc(note)}</p>`:''}${devLinesHTML(f)}`;
+  return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p><table style="border-collapse:collapse">${imgs?`<tr><td ${cell}><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></td><td ${cell}><img src="${imgs.fig}"${imgs.fw?` width="${imgs.fw}"`:''}></td></tr>`:''}<tr>${td(bu,L.b,c.b)}${td(au,L.a,c.a,compLine(f,'html'))}</tr></table>${sel&&!(css)?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${devLinesHTML(f)}${note?`<p>${esc(note)}</p>`:''}`;
 }
 const jiraHTMLMissed=it=>`<h3>${esc(it.title)}</h3>${it.desc?`<p>${esc(it.desc)}</p>`:''}${it.site?`<p><b>${esc(L.b)}:</b> ${/^https?:/.test(it.site)?`<a href="${esc(it.site)}">${esc(it.site)}</a>`:esc(it.site)}</p>`:''}${it.figma?`<p><b>${esc(L.a)}:</b> <a href="${esc(it.figma)}">${esc(it.figma)}</a></p>`:''}`;
 async function copyRich(html,plain){try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);return true}catch{return false}}
@@ -1034,8 +1035,8 @@ async function mdReport(){
     const vc=valCells(f),cmd=compLine(f,'md'),mc=(u,t,lines,extra)=>[u?`[${t}](${u})`:t,...lines.map(x=>mdEsc(mMD(x))),...(extra?[mdEsc(extra)]:[])].join('<br>');
     md.push(r&&!r.fig?`![](${base}-site.png)\n\n${mc(bu,L.b,vc.b)}\n\nМакета состояния нет.${improvementStatus(f)}\n`:r?`| ![](${base}-site.png) | ![](${base}-mockup.png) |\n|---|---|\n| ${mc(bu,L.b,vc.b)} | ${mc(au,L.a,vc.a,cmd)} |\n`:`| ${mc(bu,L.b,vc.b)} | ${mc(au,L.a,vc.a,cmd)} |\n|---|---|\n`);
     html.push(jiraHTMLOf(f));
-    const css=cssOf(f),w=whereOf(f),ch=changesOf(f);if(w.sel&&!(DEV_CSS&&css))P(`**Где:** \`${w.sel}\``);if(DEV_CSS&&ch.length)P(`**Что поменять:** ${ch.map(c=>`\`${c.prop}\`: ${c.from} → **${c.to}**`).join('; ')}`);
-    if(DEV_CSS&&css){md.push('```css\n'+css+'\n```\n');html.push(`<pre>${esc(css)}</pre>`)}
+    const css=cssOf(f),w=whereOf(f),ch=changesOf(f);if(w.sel&&!(css))P(`**Где:** \`${w.sel}\``);if(ch.length)P(`**Что поменять:** ${ch.map(c=>`\`${c.prop}\`: ${c.from} → **${c.to}**`).join('; ')}`);
+    if(css){md.push('```css\n'+css+'\n```\n');html.push(`<pre>${esc(css)}</pre>`)}
     if(decisions[f.id]?.note)P(decisions[f.id].note);
     k++;
   }
@@ -1095,6 +1096,88 @@ const reportList=()=>{
 const reportHTML=(f,lvl,num)=>{let i=0;return jiraHTMLOf(f,{site:'',fig:''},lvl,num).replace(/<img src=""/g,()=>`<img data-rimgk="${f.id}:${i++===0?'site':'fig'}"`)};
 function reviewPrompt(){return !DEVELOPER_REPORT&&!reviewFull()&&!state.reviewPromptDismissed?`<aside class="report-warning" data-review-prompt><b>Вся область этого ревью просмотрена?</b><p>Подтвердите, что проверили все относящиеся к задаче блоки и состояния. Это не подтверждает находки автоматически.</p><button class="btn" data-review-confirm="yes">Да, всё просмотрено</button> <button class="btn" data-review-confirm="later">Ещё не всё</button></aside>`:''}
 document.addEventListener('click',e=>{const button=e.target.closest('[data-review-confirm]');if(!button)return;const full=button.dataset.reviewConfirm==='yes';decisions.__review={full,at:new Date().toISOString(),contentRevision:DATA.meta.contentRevision};state.reviewPromptDismissed=!full;persist();summary();reportView()});
+function sharedReportControls(){
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    if(button.dataset.theme){
+      document.documentElement.dataset.theme=button.dataset.theme;
+    }else if(button.dataset.mode){
+      const figure=button.closest('figure');
+      figure.dataset.mode=button.dataset.mode;
+      const slider=figure.querySelector('input');
+      slider.hidden=!['swipe','onion'].includes(button.dataset.mode);
+      slider.setAttribute('aria-label',button.dataset.mode==='onion'?'Прозрачность наложения':'Положение шторки');
+    }else return;
+    for(const option of button.parentElement.querySelectorAll('button'))option.setAttribute('aria-pressed',String(option===button));
+  });
+  document.addEventListener('input',event=>{
+    if(event.target.type==='range')event.target.closest('figure').style.setProperty('--position',event.target.value+'%');
+  });
+}
+const sharedReportStyle=`
+:root{color-scheme:dark;--bg:#08080a;--surface:#1c1c20;--ink:#f3f3f5;--muted:#b8b8c0;--line:#3d3d44;--link:#9fc9ff}
+:root[data-theme=light]{color-scheme:light;--bg:#f7f7f9;--surface:#fff;--ink:#212126;--muted:#53535d;--line:#d5d5dc;--link:#155398}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;max-width:1180px;margin:auto;padding:24px clamp(12px,3vw,36px);overflow-wrap:anywhere}
+header,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{margin-bottom:24px}
+h1,h2,h3{line-height:1.25}h1{font-size:22px}article h1,article h2{font-size:19px}
+article{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(12px,2vw,24px);margin:16px 0}article>:first-child{margin-top:0}
+a{color:var(--link)}pre{overflow:auto;background:var(--bg);padding:12px;border-radius:8px}table{max-width:100%;border-collapse:collapse}img{max-width:100%;height:auto}
+.switch{display:inline-flex;flex-wrap:wrap;gap:2px}.switch button{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:20px;padding:5px 12px;color:var(--ink);background:var(--surface);cursor:pointer}.switch [aria-pressed=true]{color:var(--bg);background:var(--ink)}
+figure{--position:50%;margin:20px 0}figcaption{color:var(--muted);font-size:13px;margin:6px 0}.frames,.sources{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}.frames{overflow:hidden;border-radius:10px;background:var(--bg)}.frames img{display:block;width:100%;height:auto;max-height:560px;object-fit:contain}.sources>div{min-width:0;padding:8px 10px}.sources>div+div{border-left:1px solid var(--line)}
+figure:not([data-mode=side]) .frames{position:relative;display:grid;grid-template-columns:1fr;isolation:isolate}figure:not([data-mode=side]) .frames img{grid-area:1/1}
+[data-mode=swipe] .frames img+img{clip-path:inset(0 calc(100% - var(--position)) 0 0)}
+[data-mode=swipe] .frames:after{content:'';position:absolute;inset:0 auto 0 var(--position);border-left:2px solid #ec4065}
+[data-mode=onion] .frames img+img{opacity:var(--position)}[data-mode=diff] .frames img+img{mix-blend-mode:difference}
+input[type=range]{width:100%;accent-color:var(--link)}
+`;
+async function downloadReport(view){
+  const copy=view.cloneNode(true);
+  copy.querySelectorAll('.rbar,.ract,[data-review-prompt],[data-review-handoff],.empty').forEach(el=>el.remove());
+  for(const card of copy.querySelectorAll('[data-rcard]')){
+    const f=DATA.findings.find(item=>item.id===card.dataset.rcard);
+    card.querySelectorAll('[data-rimgk]').forEach(img=>(img.closest('tr')||img.closest('p')||img).remove());
+    const sourceRow=f?.evidence?.length&&!textOnlyReport(f)?card.querySelector('table tr:last-child'):null;
+    const singleSource=!sourceRow&&f?.evidence?.length&&!textOnlyReport(f)?Array.from(card.querySelectorAll('p')).find(p=>p.firstChild?.textContent===L.b):null;
+    const sourceCells=sourceRow?Array.from(sourceRow.cells):singleSource?[singleSource]:[];
+    const anchor=document.createComment('comparison');
+    const previous=sourceRow?.closest('table')||singleSource;
+    if(previous){previous.before(anchor);previous.remove()}else card.append(anchor);
+    for(const [index,ev] of (f?.evidence||[]).entries()){
+      const shot=await evidenceShots(f,index);
+      const figure=document.createElement('figure');
+      figure.dataset.mode='side';
+      const frames=[[shot.site,L.b,bUrl(ev),sourceCells[0]]];
+      if(shot.fig)frames.push([shot.fig,L.a,aUrl(ev),sourceCells[1]]);
+      if(!SWAP)frames.reverse();
+      const modes=shot.fig?'<div class="switch" role="group" aria-label="Сравнение">'+MODES.map(([id,label])=>`<button data-mode="${id}" aria-pressed="${id==='side'}">${esc(label)}</button>`).join('')+'</div>':'';
+      figure.innerHTML='<div class="controls"><span>'+esc(shotLabel(shot.wi))+'</span>'+modes+'</div><div class="frames"></div>';
+      const sources=document.createElement('figcaption');sources.className='sources';
+      for(const [canvas,label,url,cell] of frames){
+        const column=document.createElement('div'),link=document.createElement(url?'a':'span');
+        if(url)link.href=url;
+        link.textContent=label;column.append(link);
+        if(cell&&index===(state.ev[f.id]??0)){
+          for(const node of Array.from(cell.childNodes).slice(1))column.append(node.cloneNode(true));
+        }
+        sources.append(column);
+        const img=document.createElement('img');img.src=canvas.toDataURL('image/png');img.alt=label+' · '+f.title;
+        figure.querySelector('.frames').append(img);
+      }
+      if(shot.fig)figure.insertAdjacentHTML('beforeend','<input type="range" min="0" max="100" value="50" hidden aria-label="Положение шторки">');
+      figure.append(sources);anchor.before(figure);
+    }
+  }
+  for(const img of copy.querySelectorAll('img')){
+    if(!/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(img.getAttribute('src')||''))throw Error('Не удалось встроить изображение');
+  }
+  const title=esc($('#h1').textContent);
+    const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+  const html=`<!doctype html><html lang="ru" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'"><title>${title}</title><style>${sharedReportStyle}</style></head><body><main><header><h1>${title}</h1><div class="switch" role="group" aria-label="Тема"><button data-theme="light" aria-pressed="false">Светлая</button><button data-theme="dark" aria-pressed="true">Тёмная</button></div></header>${copy.innerHTML}</main><script nonce="${nonce}">(${sharedReportControls.toString()})();<\/script></body></html>`;
+  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='design-review-'+String(DATA.meta.createdAt||'report').replace(/[^\w.-]/g,'-')+'.html';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
 async function reportView(){
   const list=reportList(),missed=missedList(),conf=bugs.some(f=>decisions[f.id]?.v==='bug');
   const handoff=['developer','other'].includes(DATA.meta.audience)?'<p class="hint" data-review-handoff>Пожалуйста, отправьте архив этого ревью дизайнеру Степану Воеводину — это поможет проверить находки и улучшить навык. Перед отправкой исключите пароли, cookies и файлы авторизации.</p>':'';
@@ -1105,8 +1188,7 @@ async function reportView(){
     const start=$('[data-report-start]');if(start)start.onclick=()=>{state.tab='bugs';tabs();render()};return;
   }
   $('#view-report').innerHTML=warning+`<div class="rbar"><div><b>${list.length+missed.length}</b> ${(n=>{const k=n%10,h=n%100,w=k===1&&h!==11?'задача':k>=2&&k<=4&&(h<12||h>14)?'задачи':'задач';return reportCountWord(n,w)})(list.length+missed.length)}${missed.length?` · из них добавлено вами: ${missed.length}`:''}</div>
-    <div class="ract"><button class="btn primary" id="rAll">Скопировать всё</button><button class="btn" id="rZip" title="report.md и картинки — для GitLab, GitHub, YouTrack или вложений">Скачать .zip</button><label class="qchk" title="Строка «Что поменять» и блок CSS в задаче. Обычно не нужно: значения в таблице и «Где:» понятнее">
-<input type="checkbox" id="rCss" ${DEV_CSS?'checked':''}> CSS для фронтенда</label><span class="saved" id="rState"></span></div>
+    <div class="ract"><button class="btn primary" id="rAll">Скопировать всё</button><button class="btn" id="rHtml" disabled>Скачать единый HTML</button><span class="saved" id="rState"></span></div>
     <p class="hint">Выделите задачу мышью и скопируйте — или «Копировать текст». Jira не берёт картинки из вставленного текста: кликните по картинке — она скопируется, вставьте её в ячейку таблицы (Ctrl+V).</p></div>`+
     groupsOf(list).map(({area,items})=>(area?`<h2 class="rarea">${esc(area)}</h2>`:'')+items.map((f,i)=>`<article class="rcard" data-rcard="${f.id}">${reportHTML(f,area?'h2':'h1',area?`${i+1}. `:'')}
       <div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button>${textOnlyReport(f)?'':`<button class="btn mini" data-rpair="${f.id}">Копировать картинку${shotInfo(evOfF(f).shot)?.aImg?' «сайт | макет»':''}</button>`}<span class="saved" data-rstate="${f.id}"></span></div></article>`).join('')).join('')+
@@ -1116,12 +1198,12 @@ async function reportView(){
     (list.length+missed.length?'':'<div class="empty">Задач нет: все находки отклонены или ещё не размечены.</div>');
   for(const f of list){if(textOnlyReport(f))continue;try{const r=await evidenceShots(f,state.ev[f.id]??0);RIMG[f.id+':site']=r.site;RIMG[f.id+':fig']=r.fig;RIMG[f.id+':pair']=r.both;
     for(const k of ['site','fig']){const im=document.querySelector(`[data-rimgk="${f.id}:${k}"]`);if(im&&RIMG[f.id+':'+k]){im.src=RIMG[f.id+':'+k].toDataURL('image/png');im.className='rimg';im.title='Клик — скопировать картинку'}}}catch{}}
-  $('#rCss').onchange=e=>{DEV_CSS=e.target.checked;try{localStorage.setItem('dr-devcss',DEV_CSS?'1':'0')}catch{};reportView()};
   $('#rAll').onclick=async()=>{const G=groupsOf(list),img=f=>{const s=RIMG[f.id+':site'],g=RIMG[f.id+':fig'];return s?{site:s.toDataURL('image/png'),fig:g?.toDataURL('image/png')||null,sw:s.width,fw:g?.width}:null};
     const Q=reportQA(),html=(DEVELOPER_REPORT?'<p>'+esc(REPORT_WARNING)+'</p>':'')+G.map(({area,items})=>(area?`<h1>${esc(area)}</h1>`:'')+items.map((f,i)=>jiraHTMLOf(f,img(f),area?'h2':'h1',area?`${i+1}. `:'')).join('')).concat(Q.length?[`<h1>Замечания по механике (для тестирования)</h1>`+Q.map((f,i)=>jiraHTMLOf(f,null,'h2',`${i+1}. `)).join('')]:[]).concat(missed.map(jiraHTMLMissed)).join('<hr>');
     const plain=(DEVELOPER_REPORT?REPORT_WARNING+'\n\n':'')+G.map(({area,items})=>(area?`h1. ${area}\n\n`:'')+items.map((f,i)=>jiraTextOf(f,area?'h2':'h1',area?`${i+1}. `:'')).join('\n\n')).concat(Q.length?[`h1. Замечания по механике (для тестирования)\n\n`+Q.map((f,i)=>jiraTextOf(f,'h2',`${i+1}. `)).join('\n\n')]:[]).concat(missed.map(jiraTextMissed)).join('\n\n----\n\n');
     $('#rState').textContent=await copyRich(html,plain)?'Скопировано. Если картинки не вставились — кликом по картинке и Ctrl+V в ячейку':'Браузер не дал доступ к буферу'};
-  $('#rZip').onclick=async()=>{$('#rState').textContent='Собираю архив…';MD=await mdReport();await $('#dlgZip').onclick();$('#rState').textContent=$('#dlgState').textContent;MD=null};
+  const button=$('#rHtml');if(!button)return;button.disabled=false;
+  button.onclick=async()=>{const status=$('#rState');button.disabled=true;status.textContent='Готовлю HTML…';try{await downloadReport($('#view-report'));status.textContent='HTML готов'}catch(error){status.textContent='Не удалось собрать HTML: '+error.message}finally{button.disabled=false}};
 }
 document.addEventListener('click',async e=>{
   const im=e.target.closest('.rimg');

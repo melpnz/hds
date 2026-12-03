@@ -91,7 +91,7 @@ export function inspectComponent(run,spec,cache=new Map()){
 export function componentQuestions(run,ledger,{requireFindings=true,cache=new Map()}={}){
   const errors=[];if(ledger.inventoryStatus!=='reviewed')errors.push('Карта компонентов и вариантов не разобрана.');
   if(!Array.isArray(ledger.items))return [...errors,'Нет списка компонентов.'];
-  errors.push(...priorityQuestions(readScope(run),ledger.items));
+  errors.push(...priorityQuestions(readScope(run),ledger.items,run));
   if(!ledger.items.length&&!ledger.reason)errors.push('Пустая карта требует объяснения области проверки.');
   const ids=new Set(),findingsFile=path.join(run,'findings.json'),findings=fs.existsSync(findingsFile)?readJSON(findingsFile).findings||[]:[];
   const decisionsFile=path.join(run,'decisions.json'),decisions=fs.existsSync(decisionsFile)?readJSON(decisionsFile).decisions||{}:{};
@@ -134,7 +134,7 @@ export function componentCoverage(run,seen=new Set()){
     present=true;const ledger=readJSON(file),cache=new Map();errors.push(...componentQuestions(run,ledger,{cache}));items=ledger.items?.length||0;
     rows=(ledger.items||[]).map(item=>{let current=false;try{current=inspectComponent(run,item.spec,cache).evidenceHash===item.evidenceHash}catch{}return {id:item.id,label:item.spec?.label||item.id,shot:item.spec?.shot,width:item.width,variant:item.spec?.variant||item.spec?.state||'default',current,valid:!errors.some(e=>e.startsWith(item.id+':')||e.startsWith(item.id+'/')),checks:item.checks||[]}});
   }
-  else errors.push(...priorityQuestions(readScope(run),[]));
+  else errors.push(...priorityQuestions(readScope(run),[],run));
   const findings=path.join(run,'findings.json');
   if(fs.existsSync(findings))for(const page of readJSON(findings).meta?.pages||[]){
     if(!/^[\p{L}\p{N}_-]+$/u.test(page.id))continue;

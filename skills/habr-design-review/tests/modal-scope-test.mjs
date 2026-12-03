@@ -83,4 +83,16 @@ write(path.join(run,'component-audit.json'),{inventoryStatus:'reviewed',items:[r
 const coverageErrors=componentCoverage(run).errors;
 assert(coverageErrors.some(e=>e.includes('Reason dialog / 400')&&e.includes('title')));
 assert(!coverageErrors.some(e=>e.includes('Reason dialog / 400')&&e.includes('«radio»')));
+const repeat=path.join(root,'repeat');
+cli('review-scope.mjs',repeat,'inherit',run);
+assert.deepEqual(readScope(repeat).priorities,fullPageScope.priorities);
+write(path.join(repeat,'page/page-320-focus.json'),{width:320});
+assert(componentCoverage(repeat).errors.some(e=>e.includes('Reason dialog / 320 px')));
+assert(componentCoverage(repeat).errors.some(e=>e.includes('«radio»')));
+const expanded=readScope(repeat);
+expanded.priorities[0].layouts.push({shot:'320-focus',parts:['radio']});
+write(path.join(repeat,'review-scope.json'),expanded);
+cli('review-scope.mjs',repeat,'inherit',run);
+assert(!componentCoverage(repeat).errors.some(e=>e.includes('/ 320 px')));
+assert(componentCoverage(repeat).errors.some(e=>e.includes('/ 320-focus')&&e.includes('«radio»')));
 console.log('PASS modal scope, role pairing, priority coverage, control states and layer comparison. Artifacts: '+root);

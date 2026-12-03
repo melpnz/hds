@@ -52,6 +52,36 @@ try{
   await page.evaluate(()=>localStorage.clear());await page.reload();assert.equal(await page.locator('[data-note="A"]').inputValue(),'Persisted review comment');
   await page.locator('[data-dec="B"] [data-v="mockup"]').click();await page.click('[data-tab="mockup"]');assert.equal(await page.locator('#view-mockup [data-card]').count(),2);
   await page.click('[data-tab="improve"]');await page.locator('[data-dec="H"] [data-v="take"]').click();await page.click('[data-tab="report"]');assert.deepEqual(await page.evaluate(()=>reportList().map(f=>f.id).sort()),['A','H']);
+  await page.evaluate(()=>{DATA.findings.find(f=>f.id==='A').css=[{prop:'padding',a:'16px',b:'12px'}];return reportView()});
+  assert.equal(await page.locator('#rCss,#rZip').count(),0);
+  assert.match(await page.locator('[data-rcard="A"] pre').textContent(),/padding: 16px/);
+  const downloading=page.waitForEvent('download');await page.click('#rHtml');
+  const download=await downloading,shared=path.join(root,download.suggestedFilename());await download.saveAs(shared);
+  const reader=await browser.newContext({offline:true}),standalone=await reader.newPage();
+  await standalone.goto(pathToFileURL(shared).href);
+  assert.match(await standalone.locator('main').textContent(),/Persisted review comment/);
+  assert.match(await standalone.locator('pre').first().textContent(),/padding: 16px/);
+  assert.equal(await standalone.locator('html').getAttribute('data-theme'),'dark');
+  await standalone.getByRole('button',{name:'Светлая',exact:true}).click();
+  assert.equal(await standalone.locator('html').getAttribute('data-theme'),'light');
+  const figure=standalone.locator('figure').first();
+  const columns=await figure.evaluate(el=>Array.from(el.querySelectorAll('.frames img')).map((img,i)=>{
+    const link=el.querySelectorAll('.sources a')[i],pos=img.getBoundingClientRect(),col=link.parentElement.getBoundingClientRect();
+    return {aligned:Math.abs(pos.left-col.left)<1&&col.top>=pos.bottom-1,wide:pos.width>400,linked:img.alt.startsWith(link.textContent)&&link.href.startsWith('https://')};
+  }));
+  assert.deepEqual(columns,Array(2).fill({aligned:true,wide:true,linked:true}));
+  for(const mode of ['swipe','onion','diff','side']){
+    await figure.locator('button[data-mode="'+mode+'"]').click();
+    assert.equal(await figure.getAttribute('data-mode'),mode);
+    assert.equal(await figure.locator('input').isVisible(),['swipe','onion'].includes(mode));
+    if(mode==='onion'){
+      await figure.locator('input').fill('73');
+      assert.equal(await figure.locator('.frames img').last().evaluate(el=>getComputedStyle(el).opacity),'0.73');
+    }
+  }
+  assert.equal(await standalone.locator('figure img').count(),4);
+  assert(await standalone.locator('img').evaluateAll(imgs=>imgs.every(img=>img.src.startsWith('data:image/')&&img.naturalWidth>0)));
+  await reader.close();
   for(let i=0;i<4;i++){await page.click('[data-tab="report"]');assert(await page.evaluate(()=>doSave(true)))}
   const feedback=JSON.parse(fs.readFileSync(path.join(run,fs.readdirSync(run).find(f=>/^feedback-.*\.json$/.test(f)))));assert.equal(feedback.findings.find(f=>f.id==='A').note,'Persisted review comment');
   await page.click('[data-tab="extra"]');assert(await page.locator('#view-scope .cov').isVisible());assert(await page.locator('[data-token-usage]').evaluate(el=>el.open));
