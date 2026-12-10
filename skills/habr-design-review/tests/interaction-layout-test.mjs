@@ -15,7 +15,7 @@ import {interactionQuestions} from '../scripts/interaction-plan.mjs';
 import {reviewCoverageComplete,stateEvidence} from '../scripts/state-evidence.mjs';
 import {syncFeedback} from '../scripts/feedback-state.mjs';
 const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/.agent/backups') ? 'D:/.agent/backups' : os.tmpdir()), 'dr-interaction-layout-'));
+const root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/agent-sync/backups') ? 'D:/agent-sync/backups' : os.tmpdir()), 'dr-interaction-layout-'));
 const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(d,null,2))};
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
 const cli=(name,...args)=>execFileSync(process.execPath,[path.join(skill,'scripts',name),...args],{encoding:'utf8',windowsHide:true});

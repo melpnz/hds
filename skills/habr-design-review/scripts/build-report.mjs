@@ -192,6 +192,15 @@ function relink(ev) {
   n.link = best.id; n.linkName = best.name; relinked++;
 }
 for (const f of data.findings) {
+  // Без widths отчёт падал на f.widths.includes: восстановить ширины по кадрам и назвать находку.
+  if (!Array.isArray(f.widths)) {
+    const ws = [...new Set((f.evidence || []).map(ev => ev.w ?? data.meta.widths.find(x => String(x.id ?? x.w) === String(ev.shot))?.w).filter(Number.isFinite))];
+    console.warn(`⚠ ${f.id}: нет widths — ${ws.length ? 'взяты по кадрам: ' + ws.join(', ') : 'кадров с шириной нет, оставлено пустым'}`);
+    f.widths = ws;
+  }
+  // Несколько элементов в одной рамке («Иконки «РУ» и «W»…») или CSS дочернего элемента: общая размерная линия вводит в заблуждение.
+  const subject = String(f.title || '').split(':')[0];
+  const groupFrame = /«[^»]+»\s*(?:и|,)\s*«/.test(subject) || /^(?:Иконки|Кнопки|Чипы|Поля|Ссылки)\b/i.test(subject);
   for (const ev of f.evidence || []) {
     if (ev.measurement) {
       const gap = gapMeasurement(ev.measurement);
@@ -240,6 +249,10 @@ for (const f of data.findings) {
     if (differentAnchor && sizeCss.some(c => SPACING.test(c.prop)) && !ev.measurement) {
       console.warn(`⚠ ${f.id}: отступ относится к другому контейнеру — задайте evidence.measurement с обеими границами`);
       for (let i = sizeCss.length - 1; i >= 0; i--) if (SPACING.test(sizeCss[i].prop)) sizeCss.splice(i, 1);
+    }
+    if ((groupFrame || differentAnchor) && !ev.measurement) for (let i = sizeCss.length - 1; i >= 0; i--) if (/^(height|width)$/.test(sizeCss[i].prop)) {
+      if (!ev.aMarks && !ev.bMarks) console.warn(`⚠ ${f.id}: размер относится к нескольким или дочерним элементам — задайте aMarks/bMarks kind:"el" на каждый`);
+      sizeCss.splice(i, 1);
     }
     if (sizeCss.length && !ev.aMarks && !ev.bMarks) {
       const am = ab ? marksFor(ab, sizeCss, 'a') : [], bm = bb ? marksFor(bb, sizeCss, 'b') : [];

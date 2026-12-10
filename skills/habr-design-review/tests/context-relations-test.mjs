@@ -6,7 +6,7 @@ import {inventoryDesign,unresolvedDesign} from '../scripts/figma-inventory.mjs';
 import {auditRelations} from '../scripts/relations-audit.mjs';
 import {captureDetails} from '../scripts/capture-details.mjs';
 import {chromium} from 'playwright';
-const root=fs.mkdtempSync(path.join(fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir(),'dr-context-'));
+const root=fs.mkdtempSync(path.join(fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir(),'dr-context-'));
 const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const cli=(script,...args)=>execFileSync(process.execPath,[path.join(skill,'scripts',script),...args],{encoding:'utf8'});
 const write=(name,d)=>{fs.mkdirSync(path.dirname(path.join(root,name)),{recursive:true});fs.writeFileSync(path.join(root,name),JSON.stringify(d))};

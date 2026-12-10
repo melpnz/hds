@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {allocateRecheck,completeRevision,resolveReviewRun} from '../scripts/workspace-lib.mjs';
 const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const root=path.resolve(fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT||(fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir()),'dr-workspace-')));
+const root=path.resolve(fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT||(fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir()),'dr-workspace-')));
 const write=(p,x)=>{fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,JSON.stringify(x));};
 const cmd=(...args)=>execFileSync(process.execPath,[path.join(skill,'scripts/recheck.mjs'),...args],{encoding:'utf8'});
 write(path.join(root,'findings.json'),{meta:{title:'Review',testUrl:'https://example.test',widths:[{id:'320-error',w:320,state:'error',bImg:'page/page-320-error.png'}]},findings:[{id:'H',kind:'improvement',basis:'visual-heuristic',referenceStatus:'missing',foundBy:'designer',widths:[320],state:'error',title:'Hypothesis',evidence:[{shot:'320-error',b:[0,0,200,100]}]}]});

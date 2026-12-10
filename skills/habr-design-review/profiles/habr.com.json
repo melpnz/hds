@@ -1,17 +1,89 @@
 {
   "notes": "реклама и счётчики выключены (в макетах — плашки 300×600/300×250, на сайте реклама сдвигает блоки); лента длинная — снимаем верх",
-  "args": { "block-analytics": true, "max-height": 4500, "pause": 3000 },
+  "args": {
+    "block-analytics": true,
+    "max-height": 4500,
+    "pause": 3000
+  },
   "scenario": {
     "states": [
-      { "name": "default" },
-      { "name": "filter", "steps": [
-        { "click": "button.tm-navigation-filters-spoiler__button" }, { "wait": 800 } ] }
+      {
+        "name": "default"
+      },
+      {
+        "name": "filter",
+        "steps": [
+          {
+            "click": "button.tm-navigation-filters-spoiler__button"
+          },
+          {
+            "wait": 800
+          }
+        ]
+      }
     ]
   },
   "lessons": [
     "Без --block-analytics реклама над шапкой (177 px) и в сайдбаре сдвигает и перекрывает блоки; блоки сайдбара ниже рекламы остаются заглушками.",
     "Не убирать рекламный баннер через remove: скрипты Хабра пересчитывают шапку и сайдбар и ломают их.",
     "Событие load может не наступить вовсе (зависший рекламный ресурс) — capture ждёт его не дольше 15 с.",
-    "Макеты нарисованы для авторизованного пользователя: шапку сравнивать частично или войти через login.mjs."
-  ]
+    "Макеты нарисованы для авторизованного пользователя: шапку сравнивать частично или войти через login.mjs.",
+    "Обход шаблонов (template-sweep): общий список типовых страниц Хабра — в sweep.templates; трекер и «Моя лента» требуют входа."
+  ],
+  "sweep": {
+    "templates": [
+      "/ru/articles/",
+      "/ru/news/",
+      "/ru/posts/",
+      {
+        "name": "статья",
+        "from": "/ru/articles/",
+        "pattern": "^/ru/articles/\\d+/$"
+      },
+      {
+        "name": "статья компании",
+        "from": "/ru/articles/",
+        "pattern": "^/ru/companies/[^/]+/articles/\\d+/$"
+      },
+      {
+        "name": "профиль компании",
+        "from": "/ru/companies/",
+        "pattern": "^/ru/companies/[^/]+/(profile|articles)/$"
+      },
+      {
+        "name": "профиль пользователя",
+        "from": "/ru/users/",
+        "pattern": "^/ru/users/[^/]+/$"
+      },
+      {
+        "name": "хаб",
+        "from": "/ru/hubs/",
+        "pattern": "^/ru/hubs/[^/]+/(articles/)?$"
+      },
+      "/ru/hubs/",
+      "/ru/users/",
+      "/ru/companies/",
+      "/ru/flows/develop/",
+      "/ru/packs/daily/",
+      "/ru/sandbox/",
+      "/ru/search/?q=habr",
+      "/ru/tracker/",
+      "/ru/feed/"
+    ],
+    "exclude": [
+      "header",
+      "footer",
+      ".tm-header",
+      ".tm-footer",
+      "[role=dialog]",
+      "[class*=modal]",
+      "[class*=popup]",
+      "[class*=dropdown]",
+      ".fc-consent-root"
+    ],
+    "hide": [
+      ".fc-consent-root",
+      ".fc-dialog-overlay"
+    ]
+  }
 }

@@ -1,0 +1,35 @@
+{
+  "notes": "Стенды Хабра (mr-*-f.habr.habratest.net): реклама и счётчики выключены, окно согласия Google (CMP) скрыто — в макетах его нет, оно перекрывает низ экрана.",
+  "args": { "block-analytics": true, "max-height": 4500, "pause": 1500 },
+  "scenario": {
+    "hide": [".fc-consent-root", ".fc-dialog-overlay"]
+  },
+  "sweep": {
+    "templates": [
+      "/ru/articles/",
+      "/ru/news/",
+      "/ru/posts/",
+      { "name": "статья", "from": "/ru/articles/", "pattern": "^/ru/articles/\\d+/$" },
+      { "name": "статья компании", "from": "/ru/articles/", "pattern": "^/ru/companies/[^/]+/articles/\\d+/$" },
+      { "name": "профиль компании", "from": "/ru/companies/", "pattern": "^/ru/companies/[^/]+/(profile|articles)/$" },
+      { "name": "профиль пользователя", "from": "/ru/users/", "pattern": "^/ru/users/[^/]+/$" },
+      { "name": "хаб", "from": "/ru/hubs/", "pattern": "^/ru/hubs/[^/]+/(articles/)?$" },
+      "/ru/hubs/",
+      "/ru/users/",
+      "/ru/companies/",
+      "/ru/flows/develop/",
+      "/ru/packs/daily/",
+      "/ru/sandbox/",
+      "/ru/search/?q=habr",
+      "/ru/tracker/",
+      "/ru/feed/"
+    ],
+    "exclude": ["header", "footer", ".tm-header", ".tm-footer", "[role=dialog]", "[class*=modal]", "[class*=popup]", "[class*=dropdown]", ".fc-consent-root"],
+    "hide": [".fc-consent-root", ".fc-dialog-overlay"]
+  },
+  "lessons": [
+    "Окно согласия Google (.fc-consent-root) на стенде появляется не всегда: скрывать, а не нажимать.",
+    "Трекер и «Моя лента» доступны только вошедшему: для обхода шаблонов нужна сессия (--auth или --cdp).",
+    "Скругление блока часто задаёт обрезающая обёртка (overflow: hidden), а у самого блока border-radius 0: судить по пикселям угла, не по CSS (mr-7711, «Ежедневный Хабр» в ленте)."
+  ]
+}

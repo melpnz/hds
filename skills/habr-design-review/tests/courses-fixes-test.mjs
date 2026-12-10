@@ -8,7 +8,7 @@ import {stateEvidence} from '../scripts/state-evidence.mjs';import {refreshState
 import {interactionQuestions} from '../scripts/interaction-plan.mjs';import {waitForState} from '../scripts/state-capture.mjs';
 import {reviewReadiness} from '../scripts/review-ready.mjs';
 import {imageAuditQuestions,imageShotHash} from '../scripts/image-audit-lib.mjs';
-const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/.agent/backups') ? 'D:/.agent/backups' : os.tmpdir()), 'dr-courses-fixes-')),run=path.join(root,'run');
+const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/agent-sync/backups') ? 'D:/agent-sync/backups' : os.tmpdir()), 'dr-courses-fixes-')),run=path.join(root,'run');
 const write=(name,d)=>{fs.mkdirSync(path.dirname(name),{recursive:true});fs.writeFileSync(name,JSON.stringify(d));};
 const cli=(name,...args)=>execFileSync(process.execPath,[path.join(skill,'scripts',name),...args],{encoding:'utf8',windowsHide:true});
 const png=(w,h)=>PNG.sync.write(new PNG({width:w,height:h}));

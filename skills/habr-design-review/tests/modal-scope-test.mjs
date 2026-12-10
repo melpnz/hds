@@ -5,7 +5,7 @@ import {readScope,scopeSource} from '../scripts/review-scope.mjs';import {runLan
 import {compareCornerShapes} from '../scripts/shape-geometry.mjs';import {inspectComponent,componentCoverage} from '../scripts/component-audit-lib.mjs';
 import {interactionQuestions} from '../scripts/interaction-plan.mjs';import {stateEvidence,reviewCoverageComplete} from '../scripts/state-evidence.mjs';
 import {refreshStateSummary} from '../scripts/state-summary.mjs';import {reviewReadiness} from '../scripts/review-ready.mjs';import {layerComparisonErrors} from '../scripts/layer-comparison.mjs';
-const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/.agent/backups') ? 'D:/.agent/backups' : os.tmpdir()), 'dr-modal-scope-')),run=path.join(root,'run');fs.mkdirSync(run);
+const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/agent-sync/backups') ? 'D:/agent-sync/backups' : os.tmpdir()), 'dr-modal-scope-')),run=path.join(root,'run');fs.mkdirSync(run);
 const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(d,null,2));},read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
 const cli=(n,...args)=>execFileSync(process.execPath,[path.join(skill,'scripts',n),...args],{encoding:'utf8',windowsHide:true});
 cli('review-scope.mjs',run,'init');assert.throws(()=>readScope(run),/ask the user/);

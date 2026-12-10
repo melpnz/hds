@@ -7,7 +7,7 @@ import {createContextMatcher} from '../scripts/context-match.mjs';
 import {captureDetails} from '../scripts/capture-details.mjs';
 import {reportContentRevision} from '../scripts/feedback-state.mjs';
 import {acquireReportLock} from '../scripts/report-commit.mjs';
-const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/.agent/backups') ? 'D:/.agent/backups' : os.tmpdir()), 'dr-context-finalize-'));
+const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/agent-sync/backups') ? 'D:/agent-sync/backups' : os.tmpdir()), 'dr-context-finalize-'));
 const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(d,null,2))};const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
 const build=run=>execFileSync(process.execPath,[path.join(skill,'scripts/build-report.mjs'),run],{encoding:'utf8',windowsHide:true});
 const asyncBuild=run=>new Promise((resolve,reject)=>{const p=spawn(process.execPath,[path.join(skill,'scripts/build-report.mjs'),run],{windowsHide:true});let out='';p.stdout.on('data',b=>out+=b);p.stderr.on('data',b=>out+=b);p.on('close',c=>c?reject(Error(out)):resolve())});

@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import {checkUpdates,compareVersions,changesBetween} from '../scripts/check-updates.mjs';
-const parent=process.env.DR_TEST_ROOT||(fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir());
+const parent=process.env.DR_TEST_ROOT||(fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir());
 const root=fs.mkdtempSync(path.join(parent,'dp-updates-')),dir=path.join(root,'skill'),stateDir=path.join(root,'state');
 fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'publication.json'),JSON.stringify({name:'sample',repository:'melpnz/hds',branch:'main',path:'skills/sample',manifest:'release.json',changelog:'CHANGELOG.md'}));
 const local=v=>fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({version:v}));local('1.2.0');

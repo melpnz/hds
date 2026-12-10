@@ -2,7 +2,7 @@ import os from 'node:os';
 import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';import {PNG} from 'pngjs';
 import {getPreferences,setPreferences,applyPreferences,preferencesFile} from '../scripts/review-preferences.mjs';
-const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/.agent/backups') ? 'D:/.agent/backups' : os.tmpdir()), 'dr-preferences-')),state=path.join(root,'state'),run=path.join(root,'run');
+const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/agent-sync/backups') ? 'D:/agent-sync/backups' : os.tmpdir()), 'dr-preferences-')),state=path.join(root,'state'),run=path.join(root,'run');
 const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(d))};const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
 assert.equal(getPreferences(state).status,'needs-role');assert.equal(applyPreferences(run,{stateDir:state}).status,'needs-role');assert(!fs.existsSync(path.join(run,'review-config.json')));
 setPreferences('developer',state);assert.equal(getPreferences(state).audience,'developer');assert.equal(applyPreferences(run,{stateDir:state}).audience,'developer');

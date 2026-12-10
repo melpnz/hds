@@ -10,7 +10,7 @@ import {styledTextRuns} from '../scripts/figma-lib.mjs';
 import {captureDetails} from '../scripts/capture-details.mjs';
 import {auditDetails} from '../scripts/detail-audit.mjs';
 import {inventoryLanguage,runLanguage,languageFindings} from '../scripts/language-review.mjs';
-const root=fs.mkdtempSync(path.join(fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir(),'dr-details-'));
+const root=fs.mkdtempSync(path.join(fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir(),'dr-details-'));
 const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const cli=(script,...args)=>execFileSync(process.execPath,[path.join(skill,'scripts',script),...args],{encoding:'utf8'});
 const write=(file,data)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(data))};

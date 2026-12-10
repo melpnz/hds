@@ -7,9 +7,19 @@ const roles=['developer','designer','other'];
 export function preferencesFile(stateDir){
   if(stateDir)return path.resolve(stateDir,'preferences.json');
   const parent=path.dirname(path.dirname(fs.realpathSync(skill)));
-  const agentRoot=process.env.AGENT_HOME||(path.basename(parent)==='.agent'?parent:null);
-  const base=agentRoot?path.join(agentRoot,'apps','habr-design-review'):process.platform==='win32'?path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'habr-design-review'):path.join(process.env.XDG_STATE_HOME||path.join(os.homedir(),'.local','state'),'habr-design-review');
+  // Общий дом агентов: D:\.agent (до 2026-12-08) или D:\agent-sync — папка, где рядом лежат apps и skills.
+  const isAgentRoot=dir=>['.agent','agent-sync'].includes(path.basename(dir))||(fs.existsSync(path.join(dir,'apps'))&&fs.existsSync(path.join(dir,'skills')));
+  const agentRoot=process.env.AGENT_HOME||(isAgentRoot(parent)?parent:null);
+  const base=agentRoot?path.join(agentRoot,'apps','habr-design-review'):osStateDir();
   return path.join(base,'preferences.json');
+}
+const osStateDir=()=>process.platform==='win32'?path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'habr-design-review'):path.join(process.env.XDG_STATE_HOME||path.join(os.homedir(),'.local','state'),'habr-design-review');
+const validPref=p=>roles.includes(p?.audience)&&p?.schema==='design-review-preferences/1';
+// Прежнее место настроек: если основного файла ещё нет, взять выбор оттуда и перенести, а не спрашивать роль заново.
+function legacyPreferences(file){
+  const old=path.join(osStateDir(),'preferences.json');
+  if(path.resolve(old).toLowerCase()===path.resolve(file).toLowerCase()||!fs.existsSync(old))return null;
+  try{const p=readJSON(old);return validPref(p)?{p,old}:null}catch{return null}
 }
 function outsideSkill(file){
   let target=path.resolve(file),suffix=[];
@@ -19,7 +29,7 @@ function outsideSkill(file){
 }
 export function getPreferences(stateDir){
   const file=preferencesFile(stateDir);
-  try{outsideSkill(file);if(!fs.existsSync(file))return {status:'needs-role',file};const p=readJSON(file);return roles.includes(p.audience)&&p.schema==='design-review-preferences/1'?{status:'found',audience:p.audience,file}:{status:'needs-role',file,reason:'invalid-or-empty'}}catch(e){return {status:'unavailable',file,reason:e.code||'cannot-read'}}
+  try{outsideSkill(file);if(!fs.existsSync(file)){const legacy=stateDir?null:legacyPreferences(file);if(!legacy)return {status:'needs-role',file};let migrated=false;try{fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.writeFileSync(file,JSON.stringify(legacy.p,null,2),{mode:0o600});migrated=true}catch{}return {status:'found',audience:legacy.p.audience,file:migrated?file:legacy.old,migratedFrom:legacy.old}}const p=readJSON(file);return validPref(p)?{status:'found',audience:p.audience,file}:{status:'needs-role',file,reason:'invalid-or-empty'}}catch(e){return {status:'unavailable',file,reason:e.code||'cannot-read'}}
 }
 export function setPreferences(audience,stateDir){
   if(audience!==null&&!roles.includes(audience))throw Error('Audience must be developer, designer or other');

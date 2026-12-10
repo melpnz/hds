@@ -8,7 +8,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {PNG} from 'pngjs';
 import {chromium} from 'playwright';
 const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const parent=process.env.DR_TEST_ROOT||(fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir());
+const parent=process.env.DR_TEST_ROOT||(fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir());
 const root=fs.mkdtempSync(path.join(parent,'dr-report-ui-')),run=path.join(root,'recheck');
 const write=(file,value)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(value))};
 const build=dir=>execFileSync(process.execPath,[path.join(skill,'scripts/build-report.mjs'),dir],{stdio:'pipe'});

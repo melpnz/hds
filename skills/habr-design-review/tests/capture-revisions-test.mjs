@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import fs from 'node:fs';import path fro
 import {spawn,execFile,execFileSync} from 'node:child_process';import {fileURLToPath,pathToFileURL} from 'node:url';import {chromium} from 'playwright';import {PNG} from 'pngjs';
 import {allocateShotIds} from '../scripts/shot-ids.mjs';import {captureAccess} from '../scripts/access-lib.mjs';import {stateEvidence} from '../scripts/state-evidence.mjs';
 import {reviewMetrics} from '../scripts/feedback-state.mjs';
-const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir(),'dr-capture-revisions-'));
+const skill=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=fs.mkdtempSync(path.join(fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir(),'dr-capture-revisions-'));
 const write=(f,data)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(data))};
 const cli=(script,...args)=>execFileSync(process.execPath,[path.join(skill,'scripts',script),...args],{encoding:'utf8'});
 const asyncCLI=(script,...args)=>new Promise((resolve,reject)=>execFile(process.execPath,[path.join(skill,'scripts',script),...args],{windowsHide:true},(e,stdout,stderr)=>e?reject(e):resolve({stdout,stderr})));

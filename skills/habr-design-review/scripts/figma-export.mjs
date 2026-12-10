@@ -183,11 +183,21 @@ for (const o of outputs) {
 }
 
 // Картинки фреймов
-const imgs = await api(`images/${fileKey}?ids=${frames.map(f => encodeURIComponent(f.id)).join(',')}&format=png&scale=${scale}`);
+// use_absolute_bounds: PNG ровно по рамке фрейма. Без него аннотации и слои за краем расширяют картинку,
+// а координаты json остаются относительно фрейма — кропы макета съезжают (mr-7711, фреймы механики).
+const imgs = await api(`images/${fileKey}?ids=${frames.map(f => encodeURIComponent(f.id)).join(',')}&format=png&scale=${scale}&use_absolute_bounds=true`);
 for (const f of index) {
   const u = imgs.images?.[f.id]; if (!u) { console.warn('Нет картинки для', f.id); continue; }
   const buf = Buffer.from(await (await fetch(u)).arrayBuffer());
   fs.writeFileSync(path.join(out, f.png), buf);
+  // Контроль: размер PNG должен совпадать с рамкой фрейма × scale. Иначе сохранить смещение рамки внутри PNG.
+  const pw = buf.readUInt32BE(16), ph = buf.readUInt32BE(20), ew = Math.round(f.w * scale), eh = Math.round(f.h * scale);
+  if (Math.abs(pw - ew) > 1 || Math.abs(ph - eh) > 1) {
+    const doc = frames.find(x => x.id === f.id)?.doc, fb = doc?.absoluteBoundingBox, rb = doc?.absoluteRenderBounds;
+    f.pngSize = { w: pw, h: ph };
+    if (fb && rb) f.renderOffset = { x: Math.round((fb.x - rb.x) * scale), y: Math.round((fb.y - rb.y) * scale) };
+    console.warn(`⚠ ${f.png}: PNG ${pw}×${ph} вместо ${ew}×${eh} — картинка шире рамки фрейма${f.renderOffset ? `, смещение рамки в PNG ${f.renderOffset.x},${f.renderOffset.y}` : ''}. Кропы макета сдвигать на это смещение или переснять фрейм.`);
+  }
 }
 fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fileKey, pixelRatio:scale, root: rootId, frames: index }, null, 1));
 const inventoryFile=path.join(out,'design-inventory.json');

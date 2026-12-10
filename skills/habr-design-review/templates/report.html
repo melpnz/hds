@@ -423,6 +423,8 @@ const order=(a,b)=>SWAP?[b,a]:[a,b];
 DATA.meta.widths.forEach(s=>{s.id=String(s.id??s.w);s.aImg=s.aImg||s.figmaImg;s.bImg=s.bImg||s.pageImg});
 DATA.findings.forEach(f=>{(f.evidence=f.evidence||[]).forEach(e=>{e.a=e.a||e.figma;e.b=e.b||e.page;e.shot=String(e.shot??e.w)});(f.props=f.props||[]).forEach(p=>{p.a=p.a??p.figma;p.b=p.b??p.site})});
 const shotInfo=id=>DATA.meta.widths.find(x=>x.id===String(id));
+// Сторона макета есть только при кадре макета и рамке a: без рамки a шаблон не подставляет случайный участок макета по координатам сайта.
+const siteOnly=(f,ev)=>{const wi=shotInfo(ev?.shot);return !!wi?.bImg&&(!wi.aImg||(f.kind!=='mockup'&&(f.referenceStatus==='missing'||!(ev.a||ev.figma))))};
 // Несколько пар «страница ↔ макет» (merge-pages.mjs): у кадра — page, у находки — page; ссылки — из своей пары
 const PAGES=DATA.meta.pages&&DATA.meta.pages.length>1?DATA.meta.pages:null;
 const pageMeta=pid=>(PAGES&&PAGES.find(p=>p.id===pid))||DATA.meta;
@@ -580,8 +582,10 @@ function cropBoxes(ev){
   const pad=24;
   const side=(el,mk)=>{mk=mk&&mk.length?mk:[{kind:'el',box:el}];return {el,mk,u:unionB([el,...mk.map(m=>m.box)])}};
   const A=side(ev.a||ev.b,ev.aMarks),B=side(ev.b||ev.a,ev.bMarks);
-  const ox=Math.max(A.el[0]-A.u[0],B.el[0]-B.u[0])+pad, oy=Math.max(A.el[1]-A.u[1],B.el[1]-B.u[1])+pad;
-  const W=Math.max(A.u[0]+A.u[2]-A.el[0],B.u[0]+B.u[2]-B.el[0])+ox+pad, H=Math.max(A.u[1]+A.u[3]-A.el[1],B.u[1]+B.u[3]-B.el[1])+oy+pad;
+  const ox=Math.max(A.el[0]-A.u[0],B.el[0]-B.u[0])+pad;let oy=Math.max(A.el[1]-A.u[1],B.el[1]-B.u[1])+pad;
+  const W=Math.max(A.u[0]+A.u[2]-A.el[0],B.u[0]+B.u[2]-B.el[0])+ox+pad;let H=Math.max(A.u[1]+A.u[3]-A.el[1],B.u[1]+B.u[3]-B.el[1])+oy+pad;
+  // Широкая низкая рамка (поле во всю форму) в карточке сжимается в полоску: добавить контекст сверху и снизу.
+  const minH=Math.min(Math.round(W/5),320);if(H<minH){const e=Math.ceil((minH-H)/2);oy+=e;H+=2*e}
   return {W,H,f:{x:A.el[0]-ox,y:A.el[1]-oy,mk:A.mk},p:{x:B.el[0]-ox,y:B.el[1]-oy,mk:B.mk}};
 }
 // Цвета как в DevTools: margin — оранжевый, padding — зелёный; рамка элемента — пунктир; начало сдвига — синий.
@@ -638,7 +642,7 @@ function viewerBar(f){
   const evI=state.ev[f.id]??0,ev=f.evidence[evI],mode=state.mode[f.id]||'side',wi=shotInfo(ev.shot);
   const evName=(e,i)=>{const s=shotInfo(e.shot);const same=f.evidence.filter(x=>x.shot===e.shot).length>1;return shotLabel(s)+(same?' · #'+(f.evidence.filter((x,j)=>x.shot===e.shot&&j<=i).length):'')};
   const evTabs=f.evidence.length>1?`<div class="seg" data-evseg="${f.id}">${f.evidence.map((e,i)=>`<button data-ev="${i}" aria-pressed="${i===evI}">${esc(evName(e,i))}</button>`).join('')}</div>`:`<span class="pill wpill">${esc(shotLabel(wi))}</span>`;
-  if (!wi?.aImg && wi?.bImg) return `<div class="vbar">${evTabs}<span class="pill wpill">только ${esc(L.b.toLowerCase())}</span></div>`;
+  if (siteOnly(f,ev)) return `<div class="vbar">${evTabs}<span class="pill wpill">только ${esc(L.b.toLowerCase())}</span></div>`;
   const modes=f.kind==='mockup'?`<span class="pill wpill">только ${esc(L.a.toLowerCase())}</span>`:`<div class="seg" data-modeseg="${f.id}">${MODES.map(([k,l])=>`<button data-mode="${k}" aria-pressed="${mode===k}">${l}</button>`).join('')}</div>`;
   const [o1,o2]=order(L.a,L.b);
   const slider=mode==='onion'?`<label class="range above">${esc(o1)}<input type="range" min="0" max="100" value="50" data-onion="${f.id}">${esc(o2)}</label>`:'';
@@ -647,7 +651,7 @@ function viewerBar(f){
 function viewer(f){
   if(!f.evidence?.length)return '';
   const evI=state.ev[f.id]??0,ev=f.evidence[evI],mode=state.mode[f.id]||'side',wi=shotInfo(ev.shot),b=cropBoxes(ev);
-  if (!wi?.aImg && wi?.bImg) return `<div class="viewer" data-reference-status="missing"><div class="stage"><div class="pane solo"><span class="lbl">${esc(L.b)}</span><div style="max-width:${Math.round(Math.max(b.W,280))}px;margin:0 auto">${svgCrop(wi.bImg,b.p,b.W,b.H,'b')}</div></div></div><div class="hint">${f.basis==='visual-heuristic'?'Визуальное предположение для обсуждения. ':''}Макета этого состояния нет: соответствие макету не оценивалось.</div></div>`;
+  if (siteOnly(f,ev)) return `<div class="viewer" data-reference-status="missing"><div class="stage"><div class="pane solo"><span class="lbl">${esc(L.b)}</span><div style="max-width:${Math.round(Math.max(b.W,280))}px;margin:0 auto">${svgCrop(wi.bImg,b.p,b.W,b.H,'b')}</div></div></div><div class="hint">${f.basis==='visual-heuristic'?'Визуальное предположение для обсуждения. ':''}${f.basis==='mockup-rule'?`По правилу макета${f.rule?' ('+esc(f.rule)+')':''}. `:''}${f.basis==='product-rule'?`По правилу продукта ${esc(f.productRule||'')}${f.rule?': '+esc(f.rule):''}. `:''}${wi.aImg?'Эталона в макете для этого места нет':'Макета этого состояния нет'}: соответствие макету не оценивалось.</div></div>`;
   let stage;
   const [S1,S2]=order({lbl:L.a,img:wi.aImg,box:b.f,side:'a'},{lbl:L.b,img:wi.bImg,box:b.p,side:'b'});
   if(f.kind==='mockup')stage=`<div class="pane solo"><span class="lbl">${esc(L.a)}</span><div style="max-width:${Math.round(Math.max(b.W*1.5,280))}px;margin:0 auto">${svgCrop(wi.aImg,b.f,b.W,b.H,'a')}</div></div>`;
@@ -724,7 +728,7 @@ function cardHTML(f){
   const hasC=f.props.some(p=>p.c!=null);
   const props=f.props.length?`<table class="props"><thead><tr><th>Свойство</th>${hasC?`<th>${esc(L.c||'Было')}</th>`:''}<th>${esc(h1)}</th><th>${esc(h2)}</th><th>Δ</th></tr></thead><tbody>${f.props.map(p=>{const [v1,v2]=order(p.a,p.b);return `<tr><td>${esc(p.name)}</td>${hasC?`<td class="v">${sw(mPlain(p.c??''))}${mHTML(p.c??'')}</td>`:''}<td class="v">${sw(mPlain(v1))}${mHTML(v1)}</td><td class="v">${sw(mPlain(v2))}${mHTML(v2)}</td><td class="d">${esc(p.delta||'')}</td></tr>`}).join('')}</tbody></table>`:'';
   const rc=f.recheck?`<span class="pill rc ${['fixed','kept'].includes(f.recheck)?'rc-ok':['new','regression','not-fixed','partial'].includes(f.recheck)?'rc-bad':''}">${esc(RC_ST[f.recheck]||f.recheck)}</span>${f.origin?`<span class="pill wpill" title="Находка исходного ревью">было: ${esc(f.origin)}</span>`:''}`:'';
-  return `<article class="card${decisions[f.id]?.v==='mockup'?' is-mockup-verdict':''}${decisions[f.id]?.v==='scope'?' is-scope-verdict':''}" id="${f.id}" data-card="${f.id}"><div class="card-sticky"><div class="card-head"><div><h2 class="card-title">${esc(f.title)}</h2><div class="meta-line"><span class="id">${f.id}</span>${rc}${f.foundBy==='designer'?'<span class="pill human">найдено дизайнером</span>':''}${f.kind==='bug'?`<span class="pill sev-${f.severity}">${SEV[f.severity]}</span>`:''}${f.kind==='mockup'?'<span class="pill mk">в макете</span>':''}${PAGES&&f.page?`<span class="pill pg">${esc(pageTitle(f.page))}</span>`:''}<span class="pill cat">${esc(CAT[f.category]||f.category)}</span>${f.widths.length?`<span class="meta-widths">${f.widths.join(' / ')} px</span>`:''}${f.state&&f.state!=='default'?`<span class="pill wpill">${esc(f.state)}</span>`:''}${f.occurrences>1?`<span class="pill wpill">×${f.occurrences}</span>`:''}${f.auto?'<span class="pill wpill" title="Найдено автоматически — проверьте перед отправкой">авто</span>':''}</div></div></div>
+  return `<article class="card${decisions[f.id]?.v==='mockup'?' is-mockup-verdict':''}${decisions[f.id]?.v==='scope'?' is-scope-verdict':''}" id="${f.id}" data-card="${f.id}"><div class="card-sticky"><div class="card-head"><div><h2 class="card-title">${esc(f.title)}</h2><div class="meta-line"><span class="id">${f.id}</span>${rc}${f.foundBy==='designer'?'<span class="pill human">найдено дизайнером</span>':''}${f.kind==='bug'?`<span class="pill sev-${f.severity}">${SEV[f.severity]}</span>`:''}${f.kind==='mockup'?'<span class="pill mk">в макете</span>':''}${f.basis==='mockup-rule'?`<span class="pill wpill" title="${esc('Кадра макета для этого места нет; значение выведено из системы макета'+(f.rule?': '+f.rule:'')+(f.ruleStatus==='confirmed'?'. Правила подтверждены дизайнером':'. Правила ещё не подтверждены дизайнером'))}">по правилу макета${f.ruleStatus==='confirmed'?'':' · не подтв.'}</span>`:''}${f.basis==='product-rule'?`<span class="pill wpill" title="${esc('Правило продукта '+(f.productRule||'')+(f.rule?': '+f.rule:''))}">правило продукта ${esc(f.productRule||'')}</span>`:''}${PAGES&&f.page?`<span class="pill pg">${esc(pageTitle(f.page))}</span>`:''}<span class="pill cat">${esc(CAT[f.category]||f.category)}</span>${f.widths.length?`<span class="meta-widths">${f.widths.join(' / ')} px</span>`:''}${f.state&&f.state!=='default'?`<span class="pill wpill">${esc(f.state)}</span>`:''}${f.occurrences>1?`<span class="pill wpill">×${f.occurrences}</span>`:''}${f.auto?'<span class="pill wpill" title="Найдено автоматически — проверьте перед отправкой">авто</span>':''}</div></div></div>
   <div class="card-bar">${viewerBar(f)}</div></div>
   <div class="card-shots">${viewer(f)}</div>
   <div class="card-body"><div class="desc"><p class="why">${md(f.why)}</p>${props}${f.fix?`<div class="fix"><b>${f.kind==='bug'?'Что исправить':'Предложение'}</b>${md(f.fix)}</div>`:''}${devHTML(f)}</div>${decisionHTML(f)}</div></article>`;
@@ -933,7 +937,7 @@ function jiraTextOf(f,lvl='h1',num=''){
   const cell=(u,t,lines)=>[u?`[${t}|${u}]`:t,...lines.map(mWiki)].join(' \\\\ ');
   const cl=compLine(f,'wiki');
   const showWhere=!(cssOf(f));
-  if (!shotInfo(ev.shot)?.aImg) return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n${cell(bu,L.b,c.b)}\nМакета состояния нет.${improvementStatus(f)}${sel?`\n\n*Где:* {{${sel}}}`:''}${note&&note!==shortOf(f)?`\n\nРешение дизайнера: ${note}`:''}${devLinesWiki(f)}`;
+  if (siteOnly(f,ev)) return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n${cell(bu,L.b,c.b)}\nМакета состояния нет.${improvementStatus(f)}${sel?`\n\n*Где:* {{${sel}}}`:''}${note&&note!==shortOf(f)?`\n\nРешение дизайнера: ${note}`:''}${devLinesWiki(f)}`;
   return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n|${cell(bu,L.b,c.b)}|${cell(au,L.a,cl?[...c.a,cl]:c.a)}|${sel&&showWhere?`\n\n*Где:* {{${sel}}}`:''}${devLinesWiki(f)}${note?`\n\n${note}`:''}`;
 }
 const jiraTextMissed=it=>`h3. ${it.title}\n${it.desc||''}${it.site?`\n*${L.b}:* ${it.site}`:''}${it.figma?`\n*${L.a}:* ${it.figma}`:''}`;
@@ -955,7 +959,7 @@ async function cropCanvas(k,box,W,H,maxW=640,side){
 // Кадр «сайт | макет» одной картинкой: слева сайт, справа макет, подписи — только снизу («Сайт · 1024 px», «Макет»)
 async function evidenceShots(f,i){
   const ev=f.evidence[i],wi=shotInfo(ev.shot),b=cropBoxes(ev);
-  if (!wi.aImg) { const site=await cropCanvas(wi.bImg,b.p,b.W,b.H,640,'b'); return {ev,wi,site,fig:null,both:site,sCap:L.b,fCap:'Макета состояния нет'}; }
+  if (siteOnly(f,ev)) { const site=await cropCanvas(wi.bImg,b.p,b.W,b.H,640,'b'); return {ev,wi,site,fig:null,both:site,sCap:L.b,fCap:'Макета состояния нет'}; }
   const site=await cropCanvas(wi.bImg,b.p,b.W,b.H,640,'b'),fig=await cropCanvas(wi.aImg,b.f,b.W,b.H,640,'a');
   const cap=30,gap=12,h=Math.max(site.height,fig.height),c=document.createElement('canvas');c.width=site.width+fig.width+gap;c.height=h+cap;
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(site,0,0);g.drawImage(fig,site.width+gap,0);
@@ -984,7 +988,7 @@ function jiraHTMLOf(f,imgs,lvl='h1',num=''){
   const lk=(u,t)=>u?`<a href="${esc(u)}">${esc(t)}</a>`:esc(t);
   const td=(u,t,lines,extra)=>`<td ${cell}>${[lk(u,t),...lines.map(mHTML),...(extra?[extra]:[])].join('<br>')}</td>`;
   const css=cssOf(f);
-  if (!shotInfo(ev.shot)?.aImg) return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${imgs?`<p><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></p>`:''}<p>${lk(bu,L.b)}${c.b.length?'<br>'+c.b.map(mHTML).join('<br>'):''}</p><p>Макета состояния нет.${improvementStatus(f)}</p>${sel?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${note&&note!==shortOf(f)?`<p><b>Решение дизайнера:</b> ${esc(note)}</p>`:''}${devLinesHTML(f)}`;
+  if (siteOnly(f,ev)) return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${imgs?`<p><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></p>`:''}<p>${lk(bu,L.b)}${c.b.length?'<br>'+c.b.map(mHTML).join('<br>'):''}</p><p>Макета состояния нет.${improvementStatus(f)}</p>${sel?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${note&&note!==shortOf(f)?`<p><b>Решение дизайнера:</b> ${esc(note)}</p>`:''}${devLinesHTML(f)}`;
   return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p><table style="border-collapse:collapse">${imgs?`<tr><td ${cell}><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></td><td ${cell}><img src="${imgs.fig}"${imgs.fw?` width="${imgs.fw}"`:''}></td></tr>`:''}<tr>${td(bu,L.b,c.b)}${td(au,L.a,c.a,compLine(f,'html'))}</tr></table>${sel&&!(css)?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${devLinesHTML(f)}${note?`<p>${esc(note)}</p>`:''}`;
 }
 const jiraHTMLMissed=it=>`<h3>${esc(it.title)}</h3>${it.desc?`<p>${esc(it.desc)}</p>`:''}${it.site?`<p><b>${esc(L.b)}:</b> ${/^https?:/.test(it.site)?`<a href="${esc(it.site)}">${esc(it.site)}</a>`:esc(it.site)}</p>`:''}${it.figma?`<p><b>${esc(L.a)}:</b> <a href="${esc(it.figma)}">${esc(it.figma)}</a></p>`:''}`;
@@ -1191,7 +1195,7 @@ async function reportView(){
     <div class="ract"><button class="btn primary" id="rAll">Скопировать всё</button><button class="btn" id="rHtml" disabled>Скачать единый HTML</button><span class="saved" id="rState"></span></div>
     <p class="hint">Выделите задачу мышью и скопируйте — или «Копировать текст». Jira не берёт картинки из вставленного текста: кликните по картинке — она скопируется, вставьте её в ячейку таблицы (Ctrl+V).</p></div>`+
     groupsOf(list).map(({area,items})=>(area?`<h2 class="rarea">${esc(area)}</h2>`:'')+items.map((f,i)=>`<article class="rcard" data-rcard="${f.id}">${reportHTML(f,area?'h2':'h1',area?`${i+1}. `:'')}
-      <div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button>${textOnlyReport(f)?'':`<button class="btn mini" data-rpair="${f.id}">Копировать картинку${shotInfo(evOfF(f).shot)?.aImg?' «сайт | макет»':''}</button>`}<span class="saved" data-rstate="${f.id}"></span></div></article>`).join('')).join('')+
+      <div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button>${textOnlyReport(f)?'':`<button class="btn mini" data-rpair="${f.id}">Копировать картинку${!siteOnly(f,evOfF(f))?' «сайт | макет»':''}</button>`}<span class="saved" data-rstate="${f.id}"></span></div></article>`).join('')).join('')+
     (reportQA().length?`<h2 class="rarea">Замечания по механике (для тестирования)</h2>`+reportQA().map((f,i)=>`<article class="rcard" data-rcard="${f.id}">${jiraHTMLOf(f,null,'h2',`${i+1}. `)}<div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button><span class="saved" data-rstate="${f.id}"></span></div></article>`).join(''):'')+
     (!DEVELOPER_REPORT&&others().length?`<h2 class="rarea">Вне этой проверки (другой функционал)</h2><p class="hint">Не по задаче этого ревью — в «Скопировать всё» не входят; при желании заведите отдельно (вкладка «Другой функционал»).</p><ul>`+others().map(f=>`<li>${esc(f.title)}${decisions[f.id]?.note?` — <span class="muted">${esc(decisions[f.id].note)}</span>`:''}</li>`).join('')+'</ul>':'')+
     missed.map(it=>`<article class="rcard">${jiraHTMLMissed(it)}${(it.images||[]).map(u=>`<p><img src="${u}" class="rimg" data-rimgurl="1"></p>`).join('')}</article>`).join('')+
@@ -1226,7 +1230,7 @@ function feedbackPayload(){
   return {schema:'design-review-feedback/1',exportedAt:new Date().toISOString(),
     run:{pages:PAGES?PAGES.map(({id,title,testUrl,figmaUrl,dir})=>({id,title,testUrl,figmaUrl,dir})):undefined,title:DATA.meta.title,audience:DATA.meta.audience||'designer',dir:DATA.meta.runDir||null,skillVersion:DATA.meta.skillVersion||null,skillRelease:DATA.meta.skillRelease||null,testUrl:DATA.meta.testUrl,figmaUrl:DATA.meta.figmaUrl,createdAt:DATA.meta.createdAt,state:DATA.meta.state,widths:UW},
     metrics:m, reviewScope:DATA.meta.reviewScope||null, tokenUsage:DATA.meta.tokenUsage||null, statePlan:DATA.meta.statePlan||null, interactionPlan:DATA.meta.interactions||null, imageAudit:DATA.meta.imageAudit||null, componentAudit:DATA.meta.componentAudit||null, componentCoverage:DATA.meta.componentCoverage||null, languageReview:DATA.meta.languageReview||null, designInventory:DATA.meta.designInventory||null,
-    findings:DATA.findings.map(f=>{const d=decisions[f.id]||{},ev=f.evidence||[];return {id:f.id,srcId:f.srcId,page:f.page,foundBy:f.foundBy,kind:f.kind,basis:f.basis,referenceStatus:f.referenceStatus,source:f.auto?'auto':'agent',title:f.title,category:f.category,severity:f.severity,widths:f.widths,
+    findings:DATA.findings.map(f=>{const d=decisions[f.id]||{},ev=f.evidence||[];return {id:f.id,srcId:f.srcId,page:f.page,foundBy:f.foundBy,kind:f.kind,basis:f.basis,rule:f.rule,ruleStatus:f.ruleStatus,productRule:f.productRule,referenceStatus:f.referenceStatus,source:f.auto?'auto':'agent',title:f.title,category:f.category,severity:f.severity,widths:f.widths,
       props:f.props,css:f.css||undefined,measuredCss:f.measuredCss,recommendationNote:f.recommendationNote,observation:f.observation,cause:f.cause,auditType:f.auditType,requiresVisualCheck:f.requiresVisualCheck,languageSources:f.languageSources,languageContexts:f.languageContexts,alsoMockup:f.alsoMockup,verdict:d.v||null,reason:d.reason||null,reasonLabel:d.reason?R[d.reason]:undefined,note:d.note||undefined,noteScope:d.scope||undefined,
       evidence:ev.map(e=>({shot:e.shot,a:e.a,b:e.b,figmaNode:e.figmaNode,sel:e.dev?.b?.sel||e.dev?.a?.sel}))}}),
     missed:missedList().map(({at,...x})=>x),

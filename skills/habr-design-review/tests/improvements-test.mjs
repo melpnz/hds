@@ -12,7 +12,7 @@ import { readUsage, difference, summarizeUsage, codexTokens } from '../scripts/u
 import { gapMeasurement } from '../scripts/measurements.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tmp = fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/.agent/backups')?'D:/.agent/backups':os.tmpdir()), 'dr-improvements-'));
+const tmp = fs.mkdtempSync(path.join(process.env.DR_TEST_ROOT || (fs.existsSync('D:/agent-sync/backups')?'D:/agent-sync/backups':os.tmpdir()), 'dr-improvements-'));
 const script = (name, ...args) => execFileSync(process.execPath, [path.join(root, 'scripts', name), ...args], { encoding: 'utf8' });
 const write = (p, obj) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(obj)); };
 const codexRow = (input, output, cached = 0) => ({ type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, output_tokens: output, cached_input_tokens: cached, reasoning_output_tokens: 3 } } } });

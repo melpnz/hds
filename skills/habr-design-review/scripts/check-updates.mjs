@@ -20,7 +20,7 @@ export function changesBetween(text,from,to){
 }
 export function stateHome(){
   if(process.env.HDS_SKILL_STATE_HOME)return path.resolve(process.env.HDS_SKILL_STATE_HOME);
-  if(process.platform==='win32'&&fs.existsSync('D:/.agent'))return 'D:/.agent/apps/skill-updates';
+  if(process.platform==='win32'&&fs.existsSync('D:/agent-sync'))return 'D:/agent-sync/apps/skill-updates';
   return path.join(process.env.XDG_STATE_HOME||path.join(os.homedir(),'.local','state'),'hds','skill-updates');
 }
 const day=now=>[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
