@@ -15,7 +15,8 @@
 // 13. только замечания: карточка в карточке, полоска сбоку, градиентный текст, эмодзи вместо иконок;
 // 14. только замечания по текстам: «ОК», «Здесь», много одинаковых «Подробнее»;
 // 15. transition: all и анимация свойств раскладки;
-// 16. изображения: размытые, растянутые, без размеров;
+// 16. изображения: размытые, растянутые, без размеров, растровые не в WebP; список картинок с размером показа
+//     (out.images) — run-checks.mjs сводит его по всем ширинам и сверяет файл с максимальным показом ×2;
 // 17. прокрутка: горизонтальный скролл, лишние полосы, модалки без overscroll-behavior;
 // 18. мобильное: запрет зума, touch-action, подсветка нажатия;
 // 19. тёмная тема без color-scheme, светлые select, нет theme-color;
@@ -29,7 +30,7 @@
 (function checkPrinciples(opts) {
   const root = document.querySelector((opts && opts.root) || 'body');
   if (!root) return { error: 'root not found: ' + ((opts && opts.root) || 'body') };
-  const out = { problems: [], counts: {} };
+  const out = { problems: [], counts: {}, images: [] };
   const add = (rule, msg) => {
     out.counts[rule] = (out.counts[rule] || 0) + 1;
     if (out.counts[rule] <= 15) out.problems.push('[' + rule + '] ' + msg);
@@ -334,7 +335,11 @@
     if (!shown(img) || !img.complete || !img.naturalWidth) continue;
     const r = img.getBoundingClientRect();
     const cs = getComputedStyle(img);
-    if (/\.svg(\?|$)/i.test(img.currentSrc || img.src)) continue;
+    const src = img.currentSrc || img.src;
+    if (/\.svg(\?|$)/i.test(src) || /^data:image\/svg/i.test(src)) continue;
+    const fmt = (src.match(/^data:image\/([a-z+]+)/i) || src.match(/\.(webp|avif|png|jpe?g|gif|bmp|tiff?)(\?|#|$)/i) || [])[1];
+    out.images.push({ sel: sel(img), src: src.slice(0, 300), shownWidth: Math.round(r.width), shownHeight: Math.round(r.height), naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, format: fmt ? fmt.toLowerCase().replace('jpg', 'jpeg') : null, srcset: !!(img.srcset || (img.parentElement && img.parentElement.tagName === 'PICTURE')) });
+    if (fmt && !/^webp$/i.test(fmt)) add('изображения', sel(img) + ': формат ' + fmt.toLowerCase() + ' — перед выкаткой растровые картинки должны быть в WebP');
     if (img.naturalWidth < r.width * Math.min(dpr, 2) * 0.75 && r.width > 48) add('изображения', sel(img) + ': картинка ' + img.naturalWidth + 'px показана на ' + Math.round(r.width) + 'px (плотность экрана ' + dpr + ') — будет размытой; нужен файл крупнее или srcset');
     const natural = img.naturalWidth / img.naturalHeight, shownR = r.width / r.height;
     if (cs.objectFit === 'fill' && Math.abs(natural - shownR) / natural > 0.05) add('изображения', sel(img) + ': пропорции искажены (' + natural.toFixed(2) + ' → ' + shownR.toFixed(2) + ') — object-fit: cover или contain');
