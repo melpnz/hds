@@ -41,6 +41,26 @@ script('stage-usage.mjs', run, 'end', 'unknown');
 assert.equal(summarizeUsage(JSON.parse(fs.readFileSync(path.join(run, 'token-usage.json')))).totals.total, 60);
 console.log('✓ stage ledger: overlaps rejected, unavailable is null, measured total remains partial');
 
+// Model: Codex turn_context (model + effort), Claude message.model; stage gets the model active at start plus switches inside.
+const ctx = (model, effort, at) => ({ type: 'turn_context', timestamp: at, payload: { model, effort } });
+const old = new Date(Date.now() - 60000).toISOString();
+const run2 = path.join(tmp, 'run-model'); fs.mkdirSync(run2);
+fs.writeFileSync(log, [{ type: 'session_meta' }, ctx('gpt-test', 'medium', old), codexRow(100, 10, 80)].map(r => JSON.stringify(r)).join('\n') + '\n');
+script('stage-usage.mjs', run2, 'start', 'compare', '--log', log);
+fs.appendFileSync(log, [ctx('gpt-test', 'high', new Date(Date.now() + 1000).toISOString()), codexRow(150, 20, 100)].map(r => JSON.stringify(r)).join('\n') + '\n');
+await new Promise(r => setTimeout(r, 1100));
+script('stage-usage.mjs', run2, 'end', 'compare');
+script('stage-usage.mjs', run2, 'record', 'report', '--input', '5', '--output', '1', '--source', 'ручной', '--model', 'claude-test');
+const ledger = JSON.parse(fs.readFileSync(path.join(run2, 'token-usage.json')));
+assert(!JSON.stringify(ledger).includes(log), 'путь журнала не сохраняется');
+const sum = summarizeUsage(ledger);
+assert.deepEqual(sum.stages.find(s => s.stage === 'compare').models, [{ name: 'gpt-test', effort: 'medium' }, { name: 'gpt-test', effort: 'high' }]);
+assert.deepEqual(sum.models.map(m => m.name + '/' + m.effort), ['gpt-test/medium', 'gpt-test/high', 'claude-test/null']);
+const clm = path.join(tmp, 'claude-model.jsonl');
+fs.writeFileSync(clm, [{ type: 'assistant', timestamp: old, message: { id: 'a', model: 'claude-x', usage: { input_tokens: 1, output_tokens: 1 } } }, { type: 'assistant', timestamp: old, message: { id: 'b', model: '<synthetic>', usage: { input_tokens: 1, output_tokens: 1 } } }].map(r => JSON.stringify(r)).join('\n'));
+assert.deepEqual((await readUsage(clm)).models.map(m => m.name), ['claude-x']);
+console.log('✓ model: from Codex turn_context and Claude messages, per stage and in total, manual --model');
+
 const gap = { axis: 'y', label: 'header → message', a: { from: [0, 0, 320, 64], to: [84, 144, 200, 22] }, b: { from: [0, 0, 320, 64], to: [84, 88, 200, 22] } };
 const measured = gapMeasurement(gap);
 assert.equal(measured.a.value, 80); assert.equal(measured.b.value, 24);
@@ -92,6 +112,11 @@ try {
   assert.equal(await page.locator('[data-token-usage] table').isVisible(), false);
   await page.click('[data-tab="extra"]');
   assert.equal(await page.locator('[data-token-usage] table').isVisible(), true);
+  assert.equal(await page.locator('[data-usage-model]').innerText(), 'Модель: не записана в журнале сессии');
+  await page.evaluate(() => { DATA.meta.tokenUsage.models = [{ name: 'gpt-test', effort: 'high' }]; summary(); });
+  assert.equal(await page.locator('[data-usage-model]').innerText(), 'Модель: gpt-test (high)');
+  assert((await page.locator('[data-token-usage] > summary').innerText()).includes('gpt-test (high)'));
+  await page.evaluate(() => { DATA.meta.tokenUsage.models = []; summary(); });
   await page.click('[data-token-usage] > summary');
   assert.equal(await page.locator('[data-token-usage] table').isVisible(), false);
   await page.evaluate(() => summary());

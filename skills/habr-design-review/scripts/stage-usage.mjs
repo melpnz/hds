@@ -1,9 +1,9 @@
-// node stage-usage.mjs <run> start|end|record <stage> [--log transcript.jsonl]
+// node stage-usage.mjs <run> start|end|record <stage> [--log transcript.jsonl] [--model <id>]
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { readUsage, difference, summarizeUsage } from './usage-lib.mjs';
+import { readUsage, difference, summarizeUsage, stageModels } from './usage-lib.mjs';
 
 const [run, action, stage, ...args] = process.argv.slice(2);
 const opt = name => { const i = args.indexOf('--' + name); return i < 0 ? undefined : args[i + 1]; };
@@ -31,6 +31,7 @@ if (action === 'start') {
   let current = null; try { current = await readUsage(entry.logPath); } catch { }
   const tokens = difference(entry.baseline, current);
   entry.endedAt = at; entry.provider = current?.provider || entry.baseline?.provider || null;
+  entry.models = opt('model') ? [{ name: opt('model'), effort: null }] : stageModels(current?.models || entry.baseline?.models, entry.startedAt, at);
   entry.counterWindow = { startReportedAt: entry.baseline?.reportedAt || null, endReportedAt: current?.reportedAt || null };
   entry.status = tokens && tokens.total > 0 ? 'reported' : 'unavailable'; entry.tokens = entry.status === 'reported' ? tokens : null;
   entry.note = entry.tokens ? 'Разность опубликованных счётчиков на границах этапа; это не точный учёт ещё не завершённых запросов.' : 'Нет доступного нового счётчика usage либо счётчик сброшен. Токены неизвестны, не ноль.';
@@ -42,7 +43,7 @@ if (action === 'start') {
   if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('--input и --output должны быть фактическими неотрицательными числами');
   const cachedInput = opt('cached') == null ? null : Number(opt('cached'));
   if (cachedInput !== null && (!Number.isSafeInteger(cachedInput) || cachedInput < 0 || cachedInput > input)) throw new Error('Некорректное число cached');
-  data.stages.push({ id: randomUUID(), stage, startedAt: at, endedAt: at, status: 'reported', sourceLabel: opt('source'), tokens: { input, output, cachedInput, cacheWriteInput: null, reasoningOutput: null, total: input + output }, note: 'Фактические показатели внесены агентом из указанного источника; время этапа не измерялось.' });
+  data.stages.push({ id: randomUUID(), stage, startedAt: at, endedAt: at, status: 'reported', sourceLabel: opt('source'), models: opt('model') ? [{ name: opt('model'), effort: null }] : [], tokens: { input, output, cachedInput, cacheWriteInput: null, reasoningOutput: null, total: input + output }, note: 'Фактические показатели внесены агентом из указанного источника; время этапа не измерялось.' });
 }
 const tmp = file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data, null, 2)); fs.renameSync(tmp, file);
 const summary = summarizeUsage(data), entry = data.stages.at(-1);

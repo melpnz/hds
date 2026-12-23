@@ -1,14 +1,14 @@
 ---
 name: habr-design-review
 metadata:
-  version: "1.25.0"
+  version: "1.26.0"
   author: "Stepan Voevodin"
 description: Habr design review (habr-design-review) — the user's own skill. Design review of an implemented page — against Figma mockups, or a test stand against production — on several widths and UI states (search, dropdowns, scroll), including pages behind login (admin panels) via the user's own browser. Finds layout, spacing, typography, responsive and content discrepancies and builds an interactive HTML report where the designer confirms bugs (with selectors and CSS for developers), plus a list of improvements. Use when the user asks to compare a Figma frame with a site / test stand, compare stand with prod, do design QA, "дизайн-ревью", "сравни макет и стенд", "сравни стенд с продом", "проверь вёрстку по макету".
 ---
 
 # Дизайн-ревью (habr-design-review)
 
-**Версия 1.25.0.** Доработка навыка и локальные тесты не разрешают публикацию. GitHub и публичную копию guides обновлять только по отдельной команде Stepan Voevodin после его проверки.
+**Версия 1.26.0.** Доработка навыка и локальные тесты не разрешают публикацию. GitHub и публичную копию guides обновлять только по отдельной команде Stepan Voevodin после его проверки.
 
 **Автор и владелец: Stepan Voevodin.**
 
@@ -39,7 +39,7 @@ description: Habr design review (habr-design-review) — the user's own skill. D
 
 ## Учёт этапов и токенов
 
-В каждом новом ревью вести `<run>/token-usage.json` по [правилам учёта](references/token-usage.md). Перед каждым этапом (`context`, `figma`, `capture`, `compare`, `curation`, `report`, `feedback`) вызывать `stage-usage.mjs <run> start <stage>`, после — `end <stage>`. Использовать фактический usage текущей сессии; отсутствие счётчиков явно отмечать, не заменять нулём и не оценивать по длине текста. Вход, выход и кэш показываются по этапам в HTML, выгружаются в feedback и сохраняются при разборе для обучения. Полную стоимость и проценты квоты из этих чисел не выводить.
+В каждом новом ревью вести `<run>/token-usage.json` по [правилам учёта](references/token-usage.md). Перед каждым этапом (`context`, `figma`, `capture`, `compare`, `curation`, `report`, `feedback`) вызывать `stage-usage.mjs <run> start <stage>`, после — `end <stage>`. Использовать фактический usage текущей сессии; отсутствие счётчиков явно отмечать, не заменять нулём и не оценивать по длине текста. Вход, выход и кэш показываются по этапам в HTML вместе с моделью, на которой шёл прогон (берётся из журнала сессии; при ручном вводе — `--model`), выгружаются в feedback и сохраняются при разборе для обучения. Полную стоимость и проценты квоты из этих чисел не выводить.
 
 Статистика, качество, покрытие проверки и методика находятся во вкладке «Дополнительно». Блок «Расход токенов» раскрыт по умолчанию; пользователь может свернуть его, пересчёт сводки сохраняет выбор, перезагрузка снова раскрывает. Это не влияет на журнал и выгрузку feedback.
 
