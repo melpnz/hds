@@ -20,7 +20,7 @@ import {reviewMetrics,reportContentRevision} from './feedback-state.mjs';
 import { gapMeasurement } from './measurements.mjs';
 import { summarizeUsage } from './usage-lib.mjs';
 import { completeRevision } from './workspace-lib.mjs';
-import {interactionQuestions} from './interaction-plan.mjs';
+import {interactionQuestions,checkClassQuestions} from './interaction-plan.mjs';
 import {prepareRecommendations} from './recommendations.mjs';
 import {acquireReportLock,commitBuiltReport} from './report-commit.mjs';
 import {componentCoverage} from './component-audit-lib.mjs';
@@ -51,6 +51,8 @@ if (fs.existsSync(stateFile)) {
   data.meta.interactions=plan.interactions||null;
   const questions=interactionQuestions(plan);
   if(questions.length){data.meta.coverage||=[];data.meta.coverage.push({area:'Взаимодействия и состояния элементов',status:'not-checked',note:questions.join(' ')});}
+  const classQ=checkClassQuestions(plan);
+  if(classQ.length){console.warn('⚠ обязательные классы проверок:\n  '+classQ.join('\n  '));data.meta.coverage||=[];data.meta.coverage.push({area:'Меню, пустые результаты, перекрытия, области нажатия',status:'not-checked',note:classQ.join(' ')});}
   for(const item of plan.interactions?.items||[])if(item.disposition==='exclude'&&item.exclusionKind!=='out-of-scope'){
     data.meta.coverage||=[];data.meta.coverage.push({id:'unavailable:'+item.id,area:item.element+' / '+item.state,status:'not-checked',note:item.reason||'Нужно уточнить сценарий у пользователя.'});
   }
@@ -286,6 +288,23 @@ for (const f of data.findings) {
   const noCss = data.findings.filter(f => f.kind === 'bug' && !['text', 'absent', 'structure', 'content', 'logic', 'order', 'behavior', 'state'].includes(f.category) && !(f.css || []).some(c => /^-?[a-z][a-z-]*$/.test(c.prop || '')));
   if (noSel.length) console.log(`⚠ без селектора (фронтенд не найдёт элемент): ${noSel.map(f => f.id).join(', ')}`);
   if (noCss.length) console.log(`⚠ без CSS «было → стало» (непонятно, что менять): ${noCss.map(f => f.id).join(', ')}`);
+}
+// Без повторов (решение дизайнера 2026-12-23): числа — в таблице «Должно быть | Сейчас», а не в заголовке и в short.
+// Ширины кадров («на 768 px») повтором не считаются: по ним различают находки.
+{
+  const NUM = /#[0-9a-f]{6}\b|-?\d+(?:[.,]\d+)?(?:\s?(?:px|%|pt))?/gi, norm = m => m.replace(/\s|px$/gi, '').toLowerCase();
+  const plain = t => String(t || '').replace(/\[\[(?:ok|bad|b):([^\]]*)\]\]/g, '$1');
+  const nums = f => {
+    const widths = new Set((f.widths || []).map(String)), out = new Set();
+    const vals = f.values ? [f.values.a, f.values.b] : (f.props || []).flatMap(p => [p.a, p.b]);
+    for (const v of vals) for (const m of plain(v).match(NUM) || []) if (!widths.has(norm(m)) && norm(m) !== '0') out.add(norm(m));
+    return out;
+  };
+  const repeats = (t, set) => (plain(t).match(NUM) || []).some(m => set.has(norm(m)));
+  const withTable = data.findings.filter(f => ['bug', 'improvement'].includes(f.kind) && (f.evidence || []).length && nums(f).size);
+  const inTitle = withTable.filter(f => repeats(f.title, nums(f))), inShort = withTable.filter(f => repeats(f.short, nums(f)));
+  if (inTitle.length) console.log(`⚠ число из таблицы повторено в заголовке (в заголовке — суть без чисел): ${inTitle.map(f => f.id).join(', ')}`);
+  if (inShort.length) console.log(`⚠ число из таблицы повторено в short (текст — только условия и последствия): ${inShort.map(f => f.id).join(', ')}`);
 }
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Для разметки (feedback-*.json): где лежит прогон и на какой версии навыка он сделан — хеш скриптов и шаблона.

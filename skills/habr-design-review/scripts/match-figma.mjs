@@ -381,7 +381,7 @@ for (const shot of shots) {
       }
       // Высоту — только у блоков из одних текстов интерфейса: карточки с данными законно разной высоты.
       const dataInside = F.elements.some(e => e.kind === 'text' && contains(fb.box, e.box) && !isUiText(e.text));
-      if (!dataInside && Math.abs(fb.box.height - cand.box.height) > 2) add(cq, 'height', `${fb.box.height}px`, `${cand.box.height}px`, cand.box.height - fb.box.height, Math.abs(cand.box.height - fb.box.height) >= 6 ? 'major' : 'minor', fb, cand);
+      if (!dataInside && Math.abs(fb.box.height - cand.box.height) > 1) add(cq, 'height', `${fb.box.height}px`, `${cand.box.height}px`, cand.box.height - fb.box.height, Math.abs(cand.box.height - fb.box.height) >= 6 ? 'major' : 'minor', fb, cand);
     }
   }
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {unresolvedDesign} from './figma-inventory.mjs';
 import {stateEvidence} from './state-evidence.mjs';
 import {readJSON} from './json-io.mjs';
-import {interactionQuestions} from './interaction-plan.mjs';
+import {interactionQuestions,checkClassQuestions} from './interaction-plan.mjs';
 const [run] = process.argv.slice(2); if (!run) throw new Error('usage: review-plan.mjs <run>');
 const file = path.join(run, 'state-plan.json');
 const componentFile=path.join(run,'component-audit.json');
@@ -76,4 +76,4 @@ for (const s of prev.states) {
   if (s.required !== false && s.status !== 'captured') questions.push({ id: s.id, question: s.question || `Как открыть состояние «${s.id}»? Нужны действия, данные или доступ; без этого проверка не завершена.`, ownerDecision: s.ownerDecision || null });
 }
 fs.writeFileSync(file, JSON.stringify(prev, null, 2));
-console.log(JSON.stringify({ states: prev.states, questions, interactionQuestions:interactionQuestions(prev), candidateQuestions:prev.candidateQuestions||[], visualChecks: prev.states.filter(s => s.reviewMode === 'visual-hypothesis') }, null, 2));
+console.log(JSON.stringify({ states: prev.states, questions, interactionQuestions:interactionQuestions(prev), checkClassQuestions:checkClassQuestions(prev), candidateQuestions:prev.candidateQuestions||[], visualChecks: prev.states.filter(s => s.reviewMode === 'visual-hypothesis') }, null, 2));

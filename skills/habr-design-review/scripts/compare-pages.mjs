@@ -1,6 +1,8 @@
 // Сравнение двух съёмок одной страницы (стенд ↔ прод, до ↔ после) → findings.json для build-report.mjs.
 // node compare-pages.mjs --a <dirA> --b <dirB> --out <runDir> [--labels "Прод,Стенд"] [--title "..."]
-//                        [--urlA ...] [--urlB ...] [--prefix page]
+//                        [--urlA ...] [--urlB ...] [--prefix page] [--purpose regressions|changes]
+// --purpose: regressions (по умолчанию) — A эталон, отличие B — кандидат в баг; changes — ревью собирает список изменений:
+// отличие — изменение, баг это или улучшение решает дизайнер, поэтому совета «вернуть как на проде» нет.
 // В dirA/dirB — результат capture.mjs (одинаковые ширины и состояния). A — эталон, B — проверяемая версия.
 import fs from 'node:fs';
 import {scopeSource} from './review-scope.mjs';
@@ -15,10 +17,15 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 if (!args.a || !args.b || !args.out) { console.error('usage: compare-pages.mjs --a <dirA> --b <dirB> --out <runDir> [--labels "Прод,Стенд"]'); process.exit(1); }
 const [labelA, labelB] = String(args.labels || 'Прод,Стенд').split(',');
 const prefix = args.prefix || 'page';
+const purpose = args.purpose === 'changes' ? 'changes' : 'regressions';
+// Иконка: svg/img или маленький элемент без текста. Стили у неё часто одинаковые, а рисунок разный (толщина штриха,
+// другой глиф) — поэтому сравниваются пиксели по рамке иконки на каждой стороне, независимо от сдвигов страницы.
+const ICON = { max: 64, min: 8, ratio: 0.15, minPx: 6 }; // ratio — доля отличающихся пикселей от закрашенных (рисунка), а не от рамки
+const isIcon = e => (e.tag === 'svg' || e.tag === 'img' || (!e.text && !e.fullText)) && e.box.width >= ICON.min && e.box.height >= ICON.min && e.box.width <= ICON.max && e.box.height <= ICON.max;
 const out = args.out;
 for (const d of ['a', 'b', 'diff']) fs.mkdirSync(path.join(out, d), { recursive: true });
 
-const TOL = { size: 2, spacing: 1, shift: 2 };
+const TOL = { size: 1, spacing: 1, shift: 1 }; // с 1.25.0 жёстче: разница 2 px по размеру — уже находка
 const STYLE_PROPS = {
   'font-family': 'typography', 'font-size': 'typography', 'font-weight': 'typography', 'line-height': 'typography', 'letter-spacing': 'typography',
   'text-transform': 'typography', 'color': 'color', 'background-color': 'color', 'border-top-color': 'color', 'border-top-width': 'size',
@@ -145,6 +152,8 @@ for (const shot of common) {
     e => unique(e) ? key2(e) : null,
     // элементы без текста и неуникальные — по тегу+тексту/классу внутри той же карточки
     e => e.ctx !== undefined ? e.tag + '|' + (e.text || e.cls) + '|' + e.ctx : null,
+    // без текста и вне карточек (иконки шапки, поля, кнопки-иконки) — по DOM-пути и тегу, рядом по вертикали
+    e => !e.text && e.path ? 'path|' + e.path + '|' + e.tag + '|' + (e.placeholder || e.aria || '') : null,
   ];
   const matchedA = new Set();
   for (const [pi, f] of passes.entries()) {
@@ -291,6 +300,42 @@ for (const shot of common) {
         dev: { a: dev(c ? c.ea : ea), b: dev(c ? c.eb : eb) } }],
     });
   }
+  // --- иконки: пиксели по рамке каждой стороны
+  const iconDiffs = [];
+  const inImg = (img, b) => b.x >= 0 && b.y >= 0 && b.x + b.width <= img.width && b.y + b.height <= img.height;
+  for (const [ea, eb] of pairs) {
+    if (!isIcon(ea) || !isIcon(eb) || !inImg(ia, ea.box) || !inImg(ib, eb.box)) continue;
+    if (ea.tag === 'img' && ea.src && eb.src && ea.src !== eb.src) continue; // другая картинка — данные
+    const IW = Math.round(Math.max(ea.box.width, eb.box.width)), IH = Math.round(Math.max(ea.box.height, eb.box.height));
+    const cut = (img, b) => { const o = new PNG({ width: IW, height: IH }); o.data.fill(255); PNG.bitblt(img, o, Math.round(b.x), Math.round(b.y), Math.min(IW, img.width - Math.round(b.x)), Math.min(IH, img.height - Math.round(b.y)), 0, 0); return o; };
+    const pa = cut(ia, ea.box), pb = cut(ib, eb.box);
+    const n = pixelmatch(pa.data, pb.data, null, IW, IH, { threshold: 0.1, includeAA: false });
+    // «рисунок» — пиксели, заметно отличающиеся от фона (цвет левого верхнего угла рамки)
+    const ink = img => { const d = img.data; let k = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 60) k++; return k; };
+    const area = Math.max(ink(pa), ink(pb), ICON.minPx);
+    if (n >= ICON.minPx && n / area >= ICON.ratio) iconDiffs.push({ ea, eb, n, ratio: Math.min(1, n / area) });
+  }
+  // кнопка без текста и иконка в ней отличаются одновременно — оставить внутреннюю
+  const inside = (o, i) => i.x >= o.x && i.y >= o.y && i.x + i.width <= o.x + o.width && i.y + i.height <= o.y + o.height;
+  const deeper = (o, d) => o !== d && inside(d.eb.box, o.eb.box) && (o.eb.path || '').startsWith((d.eb.path || '') + '>');
+  const iconOnly = iconDiffs.filter(d => !iconDiffs.some(o => deeper(o, d)));
+  const iconGroups = new Map();
+  for (const d of iconOnly) { const k = d.ea.tag + '|' + (d.ea.cls || '') + '|' + Math.round(d.ea.box.width) + 'x' + Math.round(d.ea.box.height); if (!iconGroups.has(k)) iconGroups.set(k, []); iconGroups.get(k).push(d); }
+  for (const g of [...iconGroups.values()].sort((p, q) => q[0].ratio - p[0].ratio).slice(0, 8)) {
+    const { ea, eb } = g[0], sz = e => `${Math.round(e.box.width)}×${Math.round(e.box.height)} px`, sizeDiff = sz(ea) !== sz(eb);
+    const anc = B.elements.filter(x => x.path && eb.path?.startsWith(x.path + '>') && (x.aria || x.text)).sort((p, q) => q.path.length - p.path.length)[0];
+    const near = eb.aria || eb.alt || anc?.aria || anc?.text || '';
+    findings.push({
+      id: nextId(), kind: 'bug', severity: g[0].ratio >= 0.6 ? 'major' : 'minor', category: 'icon', auto: true, requiresVisualCheck: true,
+      title: `${g.length > 1 ? g.length + ' иконок отличаются' : 'Иконка отличается'} рисунком${sizeDiff ? ' и размером' : ''}${near ? ` («${String(near).slice(0, 30)}»)` : ''}`,
+      why: `Стили совпадают, а рисунок внутри рамки иконки разный: отличается ${Math.round(g[0].ratio * 100)}% его пикселей. Обычно это другой глиф, толщина штриха или масштаб рисунка — сверить кадры.`,
+      fix: purpose === 'changes' ? undefined : `Вернуть рисунок иконки как на ${labelA === 'Прод' ? 'проде' : labelA.toLowerCase()}.`,
+      widths: [w], state, occurrences: g.length,
+      props: [{ name: 'размер иконки', a: sz(ea), b: sz(eb), delta: '' }],
+      selector: g.length > 1 ? groupSelector(g.map(d => [d.ea, d.eb])) : null,
+      evidence: g.slice(0, 3).map(d => ({ shot: sid, w, a: box(d.ea), b: box(d.eb), aMarks: [{ kind: 'el', box: box(d.ea) }], bMarks: [{ kind: 'el', box: box(d.eb) }], dev: { a: dev(d.ea), b: dev(d.eb) } })),
+    });
+  }
   const contentNoise = t => /^[\d\s.,–—\-+₽$€%:/]+$/.test(t);
   // Ниже первого найденного изменения всё может съехать — пиксели и «пропавшие» на краю экрана тексты там не самостоятельны.
   const firstChangeY = Math.min(Infinity, ...perElement.filter(pe => pe.changes.some(c => !c.size)).map(pe => pe.ea.box.y), ...shifts.map(s => s.start[0].box.y));
@@ -323,6 +368,7 @@ for (const shot of common) {
     evidence: [{ shot: sid, w, a: r.box, b: r.box }],
   });
 
+  coverage.push({ area: `Иконки, ${wl}`, widths: [w], status: 'checked', note: `сравнено пикселями ${pairs.filter(([ea, eb]) => isIcon(ea) && isIcon(eb)).length} пар иконок; отличаются — ${iconDiffs.length}` });
   coverage.push({ area: `Элементы, ${wl}`, widths: [w], status: 'checked', note: `сопоставлено ${pairs.length} из ${A.elements.length} (${labelA}) / ${B.elements.length} (${labelB}); пикселей отличается ${pct.toFixed(2)}%; изменений размера, объяснённых стилями внутри, — ${consequences}; групп сдвигов, объяснённых изменениями выше, — ${explainedShifts}` });
   matchesSummary.push({ area: wl, items: [`${equalProps} совпавших значений стилей у ${pairs.length} пар элементов`, `пиксельная разница ${pct.toFixed(2)}%`, `высота: ${A.pageHeight} → ${B.pageHeight} px`] });
 }
@@ -335,10 +381,11 @@ const report = {
     createdAt: new Date().toISOString().slice(0, 10),
     state: [...new Set(widths.map(w => w.state))].join(', '),
     widths,
-    method: `Обе версии сняты в Chromium на одинаковых ширинах. Элементы сопоставлены по DOM-пути и тексту, сравнены вычисленные стили (допуск ±1 px для отступов и шрифтов, ±2 px для размеров), одинаковые изменения сгруппированы. Сдвиги сведены к точке, где они начинаются. Пиксели сравнены pixelmatch (порог 0.12). Находки сгенерированы автоматически — перед отправкой разработчикам их стоит просмотреть.`,
+    purpose,
+    method: `${purpose === 'changes' ? `Цель ревью — список изменений: отличие ${labelB.toLowerCase()} от ${labelA === 'Прод' ? 'прода' : labelA.toLowerCase()} не считается ошибкой заранее; задуманное отметьте «Допустимо», ошибку — «Баг». ` : `${labelA} — эталон: отличие ${labelB.toLowerCase()} считается кандидатом в баг; задуманное отметьте «Допустимо». `}Обе версии сняты в Chromium на одинаковых ширинах. Элементы сопоставлены по DOM-пути и тексту, сравнены вычисленные стили (допуск ±1 px для отступов, шрифтов и размеров), одинаковые изменения сгруппированы. Сдвиги сведены к точке, где они начинаются. Пиксели сравнены pixelmatch (порог 0.12). Находки сгенерированы автоматически — перед отправкой разработчикам их стоит просмотреть.`,
     coverage,
   },
-  findings,
+  findings: purpose === 'changes' ? findings.map(({ fix, ...f }) => f) : findings,
   matches: matchesSummary,
 };
 fs.writeFileSync(path.join(out, 'findings.json'), JSON.stringify(report, null, 1));

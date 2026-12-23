@@ -30,3 +30,22 @@ export function interactionQuestions(plan) {
   }
   return errors;
 }
+
+// Обязательные классы проверок (с 1.25.0): то, что видно только при действии, прокрутке или замере, а на снимке по умолчанию
+// пропускается. Разбор — в interactions.checks; без него build-report и review-plan напоминают, но не блокируют старые прогоны.
+export const CHECK_CLASSES=[
+  ['header-menus','Открытые меню шапки и подвала (сервисы, профиль, мобильное меню) на десктопной и мобильной ширине'],
+  ['empty-results','Пустые результаты: поиск/фильтр без совпадений, пустой список'],
+  ['floating-overlap','Плавающие элементы (чат, sticky-панели, баннеры) не перекрывают кнопки и поля при прокрутке на мобильной ширине'],
+  ['hit-area','Область нажатия ссылок и кнопок: границы кликабельной зоны против эталона и минимум 24×24 px'],
+];
+export function checkClassQuestions(plan){
+  const inv=plan?.interactions;if(!inv)return [];
+  const checks=inv.checks||{},out=[];
+  for(const [id,label] of CHECK_CLASSES){const c=checks[id];
+    if(!c)out.push(`${label}: не разобрано (interactions.checks.${id}).`);
+    else if(!['checked','not-applicable','unavailable'].includes(c.status))out.push(`${label}: status — checked | not-applicable | unavailable.`);
+    else if(!c.note)out.push(`${label}: добавить note — что проверено или почему неприменимо.`);
+    else if(c.status==='checked'&&!(c.shots?.length||c.findings?.length||c.measure))out.push(`${label}: указать shots, findings или measure — чем подтверждено.`);}
+  return out;
+}

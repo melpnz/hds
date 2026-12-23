@@ -123,6 +123,9 @@ pre.css{margin:8px 0;background:var(--sunken);border-radius:8px;padding:8px 10px
 .card-body>.desc{padding:14px 18px 18px;min-width:0}
 @media (max-width:900px){.card-body{grid-template-columns:1fr}}
 .why{color:var(--ink-2);margin:0 0 10px}
+.short{margin:0 0 10px}
+.vals{border-collapse:collapse;font-size:13px;margin:0 0 12px}.vals th,.vals td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.vals th{font-weight:500;font-size:12px;color:var(--muted)}.vals td:first-child{color:var(--muted)}
+.why-more{margin:0 0 10px;color:var(--muted);font-size:13px}.why-more summary{cursor:pointer}.why-more .why{margin:6px 0 0}
 .fix{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-top:10px;font-size:13px}
 .fix b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:2px}
 .props{width:100%;border-collapse:collapse;font-size:13px}
@@ -144,7 +147,7 @@ pre.css{margin:8px 0;background:var(--sunken);border-radius:8px;padding:8px 10px
 .pane{position:relative;min-width:0}
 .pane .lbl,.stack .lbl{position:absolute;top:6px;left:6px;z-index:3;font-size:11px;font-weight:600;background:rgba(15,17,21,.78);color:#fff;border-radius:5px;padding:2px 6px;pointer-events:none}
 .stack .lbl.r{left:auto;right:6px}
-svg.crop{display:block;width:100%;height:auto;max-height:560px}
+svg.crop{display:block;width:100%;height:auto;max-height:560px;max-width:var(--crop-max,none);margin:0 auto}
 .stack{position:relative}
 .stack svg.crop{max-height:640px}
 .stack .top{position:absolute;inset:0}
@@ -171,6 +174,7 @@ svg.crop{max-height:640px}
 .decision .seg button[data-v=discuss][aria-pressed=true]{background:var(--discuss);color:#fff}
 .dec-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .saved{font-size:12px;color:var(--muted)}
+.offline-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 0;padding:10px 14px;border:1px solid var(--major,#d97706);border-radius:10px;background:color-mix(in srgb,var(--major,#d97706) 10%,var(--surface));font-size:13px;line-height:1.4}.offline-bar span{flex:1 1 320px}
 .autosave{font-size:12px;color:var(--muted);max-width:340px;line-height:1.3}.autosave.bad{color:var(--critical,#c9372c);font-weight:600}
 textarea.note{width:100%;margin-top:10px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:8px 10px;resize:vertical}
 .scope{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;margin-top:6px}
@@ -364,6 +368,7 @@ header.top #sub{grid-column:1;grid-row:2;display:flex;flex-direction:column;gap:
 </div></header>
 
 <main class="wrap">
+  <div class="offline-bar" id="offlineBar" hidden role="status"><span id="offlineText"></span><button class="btn primary" id="offlineSave">Скачать с моими решениями</button></div>
   <nav class="tabs" role="tablist" id="tabs"></nav>
   <section id="view-extra" class="view" hidden><section class="summary" id="summary"></section><section class="coverage-section"><h2>Что проверено</h2><div id="view-scope"></div></section></section>
   <section id="view-bugs" class="view"></section>
@@ -380,7 +385,7 @@ header.top #sub{grid-column:1;grid-row:2;display:flex;flex-direction:column;gap:
 </main>
 
 <dialog id="dlg"><h3 id="dlgTitle" style="margin:0 0 10px"></h3><textarea id="dlgText" readonly></textarea>
-  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><span class="saved" id="dlgState" style="margin-right:auto;align-self:center"></span><button class="btn" id="dlgZip" hidden title="report.md и папка img/ с картинками «сайт | макет»">Скачать .zip</button><button class="btn" id="dlgMdRich" hidden title="Markdown и форматированный текст сразу: редактор сам возьмёт подходящее. Картинки в текст Jira не встраиваются — они в .zip">Скопировать</button><button class="btn" id="dlgRich" hidden title="Форматированный текст со ссылками — для Jira Cloud, Confluence, YouTrack. Картинки — «2. Картинка» у находки">Скопировать форматированный</button><button class="btn" id="dlgCopy">Скопировать текст</button><button class="btn primary" id="dlgClose">Закрыть</button></div></dialog>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><span class="saved" id="dlgState" style="margin-right:auto;align-self:center"></span><button class="btn" id="dlgZip" hidden title="report.md и папка img/ с картинками «макет | сайт»">Скачать .zip</button><button class="btn" id="dlgMdRich" hidden title="Markdown и форматированный текст сразу: редактор сам возьмёт подходящее. Картинки в текст Jira не встраиваются — они в .zip">Скопировать</button><button class="btn" id="dlgRich" hidden title="Форматированный текст со ссылками — для Jira Cloud, Confluence, YouTrack. Картинки — «2. Картинка» у находки">Скопировать форматированный</button><button class="btn" id="dlgCopy">Скопировать текст</button><button class="btn primary" id="dlgClose">Закрыть</button></div></dialog>
 
 <dialog id="imgDlg" class="img"><img id="imgDlgImg" alt=""><div style="text-align:right;margin-top:6px"><button class="btn" onclick="this.closest('dialog').close()">Закрыть</button></div></dialog>
 
@@ -390,11 +395,15 @@ const DATA=/*__DATA__*/null;
 const calculateMetrics=/*__METRICS__*/null;
 const IMAGES=/*__IMAGES__*/null;
 let EMBEDDED={};try{EMBEDDED=JSON.parse(document.getElementById('decisions').textContent||'{}')}catch{}
+// Отчёт открыт как файл (без serve-report): решения живут только в localStorage этого браузера. Исходная разметка
+// запоминается до отрисовки, чтобы «Скачать с моими решениями» отдал тот же отчёт с решениями внутри.
+const PRISTINE=window.DR_SERVER?null:'<!doctype html>\n'+document.documentElement.outerHTML;
+let offlineDirty=false;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const md=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
 const SEV={critical:'Критично',major:'Заметно',minor:'Мелочь',discuss:'Обсудить'};
-const CAT={responsive:'Адаптив',typography:'Типографика',spacing:'Отступы',text:'Текст',absent:'Отсутствует',structure:'Структура',color:'Цвет',size:'Размеры',content:'Контент',state:'Состояния',layout:'Раскладка',mockup:'Макет',radius:'Скругления',size:'Размеры'};
+const CAT={responsive:'Адаптив',typography:'Типографика',spacing:'Отступы',text:'Текст',absent:'Отсутствует',structure:'Структура',color:'Цвет',size:'Размеры',content:'Контент',state:'Состояния',layout:'Раскладка',mockup:'Макет',radius:'Скругления',size:'Размеры',icon:'Иконки'};
 // «Ошибка в макете» — сайт прав, макет нет: подсвечивается и идёт в «Правки в макет», но в точность/полноту навыка не входит
 // «Другой функционал» — расхождение реальное, но относится к тому, что сейчас не проверяем (чужой виджет, личный кабинет,
 // другая фича): помечается, в задачи этого ревью и в качество навыка не входит
@@ -440,7 +449,7 @@ for(const f of DATA.findings)if(!decisions[f.id])for(const old of f.mergedFrom||
 if(DATA.meta.runId&&!window.DR_SERVER){try{const old=JSON.parse(localStorage.getItem('dr:'+DATA.meta.testUrl+':'+DATA.meta.createdAt)||'{}');for(const [k,v] of Object.entries(old))if(!decisions[k])decisions[k]=v}catch{}}
 // агент отметил «не по задаче этого ревью» (outOfScope: true или строка — к чему относится) — сразу «Другой функционал»; дизайнер может вернуть «Баг»
 for(const f of DATA.findings)if(f.outOfScope&&!decisions[f.id])decisions[f.id]={v:'scope',note:typeof f.outOfScope==='string'?f.outOfScope:'',auto:true};
-const persist=()=>{remoteSave();try{localStorage.setItem(storeKey,JSON.stringify(decisions));return true}catch{return false}};
+const persist=()=>{remoteSave();if(!SRV)offlineDirty=true;offlineBar();try{localStorage.setItem(storeKey,JSON.stringify(decisions));return true}catch{return false}};
 // Локальное превью: сервер записывает решения в этот HTML, а при формировании отчёта — файл обучения рядом.
 const SRV=window.DR_SERVER||null;let saveT=null,saveFail=false,trainingReady=false,saveChain=Promise.resolve();
 let serverRevision=SRV?.revision??0,saveConflict=false;
@@ -457,6 +466,23 @@ function doSave(final){
     catch{saveFail=true;autoSaveState('Не удалось сохранить. Проверьте, запущен ли локальный отчёт.',true);return false}
   });return saveChain;
 }
+// Без сервера: заметная полоса — решения не пишутся в файл; кнопка скачивает копию отчёта с решениями внутри.
+// Агент переносит их в папку прогона: node scripts/import-decisions.mjs <скачанный.html> <run>.
+function offlineBar(){
+  const bar=$('#offlineBar');if(!bar||SRV||DEVELOPER_REPORT||!PRISTINE)return;bar.hidden=false;
+  const n=Object.entries(decisions).filter(([k,d])=>!k.startsWith('__')&&d?.v&&!d.auto).length+missedList().length;
+  $('#offlineText').textContent=n?`Отчёт открыт как файл: ${n} ${plural(n,'решение','решения','решений')} хранятся только в этом браузере.${offlineDirty?' Скачайте копию, чтобы не потерять их и передать агенту.':''}`:'Отчёт открыт как файл: решения будут храниться только в этом браузере. Когда закончите — скачайте копию с решениями и передайте агенту.';
+}
+function plural(n,a,b,c){const m=n%10,h=n%100;return m===1&&h!==11?a:m>=2&&m<=4&&(h<12||h>14)?b:c}
+function downloadWithDecisions(){
+  const TAG='<scr'+'ipt type="application/json" id="decisions">',i=PRISTINE.indexOf(TAG),j=PRISTINE.indexOf('</scr'+'ipt>',i);if(i<0||j<0)return;
+  let html=PRISTINE.slice(0,i+TAG.length)+JSON.stringify(decisions).replace(/</g,'\\u003c')+PRISTINE.slice(j);
+  html=html.replace(/<meta name="design-review-run"[^>]*>/,'').replace(/<head>/i,`<head><meta name="design-review-run" content="${esc(DATA.meta.runId||'')}">`);
+  const base=decodeURIComponent(location.pathname.split('/').pop()||'report.html').replace(/\.html?$/i,'').replace(/ — с решениями$/,'');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download=base+' — с решениями.html';a.click();
+  offlineDirty=false;autoSaveState('Копия с решениями скачана '+new Date().toLocaleTimeString('ru'));offlineBar();
+}
+document.addEventListener('click',e=>{if(e.target.closest('#offlineSave'))downloadWithDecisions()});
 function autoSaveState(t,bad){const s=$('#autoSave');if(!s)return;s.textContent=t;s.classList.toggle('bad',!!bad)}
 if(SRV){addEventListener('pagehide',()=>{clearTimeout(saveT);navigator.sendBeacon('/api/save?t='+SRV.token,new Blob([savePayload(true)],{type:'text/plain'}))});
   document.addEventListener('focusout',e=>{if(e.target.matches?.('textarea,input'))remoteSave(true)});
@@ -582,11 +608,15 @@ function cropBoxes(ev){
   const pad=24;
   const side=(el,mk)=>{mk=mk&&mk.length?mk:[{kind:'el',box:el}];return {el,mk,u:unionB([el,...mk.map(m=>m.box)])}};
   const A=side(ev.a||ev.b,ev.aMarks),B=side(ev.b||ev.a,ev.bMarks);
-  const ox=Math.max(A.el[0]-A.u[0],B.el[0]-B.u[0])+pad;let oy=Math.max(A.el[1]-A.u[1],B.el[1]-B.u[1])+pad;
+  let ox=Math.max(A.el[0]-A.u[0],B.el[0]-B.u[0])+pad;let oy=Math.max(A.el[1]-A.u[1],B.el[1]-B.u[1])+pad;
   const W=Math.max(A.u[0]+A.u[2]-A.el[0],B.u[0]+B.u[2]-B.el[0])+ox+pad;let H=Math.max(A.u[1]+A.u[3]-A.el[1],B.u[1]+B.u[3]-B.el[1])+oy+pad;
   // Широкая низкая рамка (поле во всю форму) в карточке сжимается в полоску: добавить контекст сверху и снизу.
   const minH=Math.min(Math.round(W/5),320);if(H<minH){const e=Math.ceil((minH-H)/2);oy+=e;H+=2*e}
-  return {W,H,f:{x:A.el[0]-ox,y:A.el[1]-oy,mk:A.mk},p:{x:B.el[0]-ox,y:B.el[1]-oy,mk:B.mk}};
+  // Мелкий элемент (иконка, аватар, чип) не растягивать на всю колонку: окно не уже 240 px — вокруг видна страница,
+  // а в карточке кадр увеличивается не больше чем в 2 раза (см. viewer). Съёмка и вёрстка не меняются.
+  let Wc=W;const minW=240;if(Wc<minW){ox+=Math.floor((minW-Wc)/2);Wc=minW}
+  if(H<Math.round(Wc*.4)){const e=Math.ceil((Math.round(Wc*.4)-H)/2);oy+=e;H+=2*e}
+  return {W:Wc,H,f:{x:A.el[0]-ox,y:A.el[1]-oy,mk:A.mk},p:{x:B.el[0]-ox,y:B.el[1]-oy,mk:B.mk}};
 }
 // Цвета как в DevTools: margin — оранжевый, padding — зелёный; рамка элемента — пунктир; начало сдвига — синий.
 // Размерная линия (как в чертеже): m.el — рамка элемента, m.axis 'x' (ширина, снизу) / 'y' (высота, справа), m.value — число.
@@ -662,7 +692,9 @@ function viewer(f){
   else if(mode==='side')stage=`<div class="pair"><div class="pane"><span class="lbl">${esc(S1.lbl)}</span>${svgCrop(S1.img,S1.box,b.W,b.H,S1.side)}</div><div class="pane"><span class="lbl">${esc(S2.lbl)}</span>${svgCrop(S2.img,S2.box,b.W,b.H,S2.side)}</div></div>`;
   else stage=`<div class="stack ${mode==='diff'?'diff':''}" data-stack="${f.id}"><span class="lbl">${esc(S1.lbl)}</span><span class="lbl r">${esc(S2.lbl)}</span>${svgCrop(S1.img,S1.box,b.W,b.H,S1.side)}<div class="top" style="${mode==='swipe'?'clip-path:inset(0 0 0 50%)':mode==='onion'?'opacity:.5':''}">${svgCrop(S2.img,S2.box,b.W,b.H,S2.side)}</div>${mode==='swipe'?'<div class="handle" style="left:50%"></div>':''}</div>`;
   const hint=mode==='swipe'?`<div class="hint">Тяните розовую линию. Элементы совмещены по левому верхнему углу.</div>`:mode==='diff'?`<div class="hint">Совпадающие пиксели — чёрные, всё светлое — расхождение.</div>`:'';
-  return `<div class="viewer"><div class="stage">${stage}</div>${legendHTML(ev)}${hint}</div>`;
+  // Не больше чем 2× от реального размера: мелкое на 320 px не превращается в мыло.
+  const cap=f.kind==='mockup'?'':` style="--crop-max:${Math.round(b.W*2)}px"`;
+  return `<div class="viewer"${cap}><div class="stage">${stage}</div>${legendHTML(ev)}${hint}</div>`;
 }
 // Блок для разработчика: селектор, классы, CSS «как должно быть», ссылка на слой в Figma.
 function devHTML(f){
@@ -728,10 +760,14 @@ function cardHTML(f){
   const hasC=f.props.some(p=>p.c!=null);
   const props=f.props.length?`<table class="props"><thead><tr><th>Свойство</th>${hasC?`<th>${esc(L.c||'Было')}</th>`:''}<th>${esc(h1)}</th><th>${esc(h2)}</th><th>Δ</th></tr></thead><tbody>${f.props.map(p=>{const [v1,v2]=order(p.a,p.b);return `<tr><td>${esc(p.name)}</td>${hasC?`<td class="v">${sw(mPlain(p.c??''))}${mHTML(p.c??'')}</td>`:''}<td class="v">${sw(mPlain(v1))}${mHTML(v1)}</td><td class="v">${sw(mPlain(v2))}${mHTML(v2)}</td><td class="d">${esc(p.delta||'')}</td></tr>`}).join('')}</tbody></table>`:'';
   const rc=f.recheck?`<span class="pill rc ${['fixed','kept'].includes(f.recheck)?'rc-ok':['new','regression','not-fixed','partial'].includes(f.recheck)?'rc-bad':''}">${esc(RC_ST[f.recheck]||f.recheck)}</span>${f.origin?`<span class="pill wpill" title="Находка исходного ревью">было: ${esc(f.origin)}</span>`:''}`:'';
-  return `<article class="card${decisions[f.id]?.v==='mockup'?' is-mockup-verdict':''}${decisions[f.id]?.v==='scope'?' is-scope-verdict':''}" id="${f.id}" data-card="${f.id}"><div class="card-sticky"><div class="card-head"><div><h2 class="card-title">${esc(f.title)}</h2><div class="meta-line"><span class="id">${f.id}</span>${rc}${f.foundBy==='designer'?'<span class="pill human">найдено дизайнером</span>':''}${f.kind==='bug'?`<span class="pill sev-${f.severity}">${SEV[f.severity]}</span>`:''}${f.kind==='mockup'?'<span class="pill mk">в макете</span>':''}${f.basis==='mockup-rule'?`<span class="pill wpill" title="${esc('Кадра макета для этого места нет; значение выведено из системы макета'+(f.rule?': '+f.rule:'')+(f.ruleStatus==='confirmed'?'. Правила подтверждены дизайнером':'. Правила ещё не подтверждены дизайнером'))}">по правилу макета${f.ruleStatus==='confirmed'?'':' · не подтв.'}</span>`:''}${f.basis==='product-rule'?`<span class="pill wpill" title="${esc('Правило продукта '+(f.productRule||'')+(f.rule?': '+f.rule:''))}">правило продукта ${esc(f.productRule||'')}</span>`:''}${PAGES&&f.page?`<span class="pill pg">${esc(pageTitle(f.page))}</span>`:''}<span class="pill cat">${esc(CAT[f.category]||f.category)}</span>${f.widths.length?`<span class="meta-widths">${f.widths.join(' / ')} px</span>`:''}${f.state&&f.state!=='default'?`<span class="pill wpill">${esc(f.state)}</span>`:''}${f.occurrences>1?`<span class="pill wpill">×${f.occurrences}</span>`:''}${f.auto?'<span class="pill wpill" title="Найдено автоматически — проверьте перед отправкой">авто</span>':''}</div></div></div>
+  const head=`<article class="card${decisions[f.id]?.v==='mockup'?' is-mockup-verdict':''}${decisions[f.id]?.v==='scope'?' is-scope-verdict':''}" id="${f.id}" data-card="${f.id}"><div class="card-sticky"><div class="card-head"><div><h2 class="card-title">${esc(f.title)}</h2><div class="meta-line"><span class="id">${f.id}</span>${rc}${f.foundBy==='designer'?'<span class="pill human">найдено дизайнером</span>':''}${f.kind==='bug'?`<span class="pill sev-${f.severity}">${SEV[f.severity]}</span>`:''}${f.kind==='mockup'?'<span class="pill mk">в макете</span>':''}${f.basis==='mockup-rule'?`<span class="pill wpill" title="${esc('Кадра макета для этого места нет; значение выведено из системы макета'+(f.rule?': '+f.rule:'')+(f.ruleStatus==='confirmed'?'. Правила подтверждены дизайнером':'. Правила ещё не подтверждены дизайнером'))}">по правилу макета${f.ruleStatus==='confirmed'?'':' · не подтв.'}</span>`:''}${f.basis==='product-rule'?`<span class="pill wpill" title="${esc('Правило продукта '+(f.productRule||'')+(f.rule?': '+f.rule:''))}">правило продукта ${esc(f.productRule||'')}</span>`:''}${PAGES&&f.page?`<span class="pill pg">${esc(pageTitle(f.page))}</span>`:''}<span class="pill cat">${esc(CAT[f.category]||f.category)}</span>${f.widths.length?`<span class="meta-widths">${f.widths.join(' / ')} px</span>`:''}${f.state&&f.state!=='default'?`<span class="pill wpill">${esc(f.state)}</span>`:''}${f.occurrences>1?`<span class="pill wpill">×${f.occurrences}</span>`:''}${f.auto?'<span class="pill wpill" title="Найдено автоматически — проверьте перед отправкой">авто</span>':''}</div></div></div>
   <div class="card-bar">${viewerBar(f)}</div></div>
-  <div class="card-shots">${viewer(f)}</div>
-  <div class="card-body"><div class="desc"><p class="why">${md(f.why)}</p>${props}${f.fix?`<div class="fix"><b>${f.kind==='bug'?'Что исправить':'Предложение'}</b>${md(f.fix)}</div>`:''}${devHTML(f)}</div>${decisionHTML(f)}</div></article>`;
+  <div class="card-shots">${viewer(f)}</div>`;
+  // как в задаче: условия (short) → таблица «Должно быть | Сейчас» → «Что исправить» (только без CSS) → код; why свёрнут
+  const ev0=evOfF(f),sh=shortOf(f),fx=fixOf(f),vt=props||(ev0?valTableHTML(f,aUrl(ev0),bUrl(ev0)):'');
+  const why=f.why?(sh||vt?`<details class="why-more"><summary>Как измерено</summary><p class="why">${md(f.why)}</p></details>`:`<p class="why">${md(f.why)}</p>`):'';
+  return `${head}
+  <div class="card-body"><div class="desc">${sh?`<p class="short">${mHTML(sh)}</p>`:''}${vt}${fx?`<div class="fix"><b>${fixLabel(f)}</b>${md(fx)}</div>`:''}${why}${devHTML(f)}</div>${decisionHTML(f)}</div></article>`;
 }
 function rerenderCard(id){const f=DATA.findings.find(x=>x.id===id);const el=document.querySelector(`[data-card="${id}"]`);if(f&&el){const focused=el.classList.contains('focused');el.outerHTML=cardHTML(f);if(focused)document.querySelector(`[data-card="${id}"]`).classList.add('focused')}}
 
@@ -875,7 +911,7 @@ function render(){
 function dialog(title,text){$('#dlgTitle').textContent=title;$('#dlgText').value=text;$('#dlgState').textContent='';$('#dlg').showModal()}
 $('#dlgClose').onclick=()=>$('#dlg').close();
 $('#dlgCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#dlgText').value);$('#dlgState').textContent='Скопировано'}catch{$('#dlgText').select();$('#dlgState').textContent='Выделено — нажмите Ctrl+C'}};
-// --- Jira: ссылки прямо на место проблемы и картинки «сайт | макет» (слева сайт, справа макет — как привычно разработчику)
+// --- Jira: ссылки прямо на место проблемы и картинки «макет | сайт» (слева сайт, справа макет — как привычно разработчику)
 // Текст в разметке Jira (wiki) — для старых Jira/YouTrack; «с картинками» — HTML с таблицей картинок: вставляется в Jira Cloud,
 // Confluence, YouTrack, почту. Если редактор не принял картинки из HTML — «Копировать картинку» и вставить Ctrl+V.
 // слой внутри экземпляра («I…;…») по ссылке открывает файл, а не место — берём node.link или корень экземпляра
@@ -884,11 +920,12 @@ const frag=ev=>ev?.textHint?'#:~:text='+encodeURIComponent(ev.textHint):''; // �
 const bUrl=ev=>{const m=metaOf(ev);return m.testUrl?m.testUrl.split('#')[0]+frag(ev):''};
 const aUrl=ev=>{const m=metaOf(ev);return ev?.figmaNode?figUrl(ev.figmaNode,m)||m.figmaUrl:(m.figmaUrl||'').split('#')[0]+(DATA.meta.labels?frag(ev):'')};
 const aName=ev=>ev?.figmaNode?.name?`${L.a}: слой «${ev.figmaNode.name}»`:`${L.a}: открыть`;
-// --- Задача для Jira — коротко, в формате дизайнера: заголовок; одно предложение с цифрами; таблица «Сайт | Макет»
-// (картинки, подписи-ссылки, под ними значения); «Где:» и CSS. Без важности/ширин/категории и пересказа, как считали.
-// Подробности (why) остаются в отчёте. Агент может задать f.short — одно предложение для задачи.
+// --- Задача для Jira — коротко и без повторов (решение дизайнера 2026-12-23): заголовок — суть без чисел;
+// f.short — только условия воспроизведения, последствия, оговорки (пустая строка — текста нет); таблица
+// «Должно быть (ссылка на макет) | Сейчас (ссылка на сайт)» — по строке на свойство; CSS; «Что исправить» — только без CSS.
+// Нет таблицы (нечем сравнить) — значения пишутся в тексте. Подробности (why) остаются в отчёте под «Как измерено».
 // Разметка в значениях и short: [[ok:…]] — верное (макет; жирный зелёный), [[bad:…]] — неверное (сайт; жирный красный),
-// [[b:…]] — жирный. Без разметки в таблице «Сайт | Макет» числа подсвечиваются сами: на сайте красным, в макете зелёным.
+// [[b:…]] — жирный. Без разметки в таблице «Должно быть | Сейчас» числа подсвечиваются сами: на сайте красным, в макете зелёным.
 const MKUP=/\[\[(ok|bad|b):([^\]]*)\]\]/g,MKC={ok:'#1a7f37',bad:'#d1242f'};
 const mHTML=t=>esc(t).replace(MKUP,(_,k,x)=>k==='b'?`<b>${x}</b>`:`<b style="color:${MKC[k]}">${x}</b>`);
 const mWiki=t=>String(t??'').replace(MKUP,(_,k,x)=>k==='b'?`*${x}*`:`{color:${MKC[k]}}*${x}*{color}`);
@@ -896,12 +933,12 @@ const mMD=t=>String(t??'').replace(MKUP,(_,k,x)=>`**${x}**`);
 const mPlain=t=>String(t??'').replace(MKUP,'$2');
 const autoMark=(t,k)=>MKUP.test(t=String(t??''))?(MKUP.lastIndex=0,t):t.replace(/-?\d+(?:[.,]\d+)?(?:\s?(?:px|%|pt|×\d+))?/g,m=>`[[${k}:${m}]]`);
 const capF=t=>String(t||'').replace(/^./,c=>c.toUpperCase());
-const shortOf=f=>f.short||(f.props?.length===1&&f.props[0].a&&f.props[0].b?`В макете ${f.props[0].a}, на сайте ${f.props[0].b}.`:String(f.why||'').split(/(?<=[.!?])\s+/)[0]);
-// Значения — одной строкой на сторону: «На 768 px: ширина 720 px, на 320 px: ширина 272 px» | «…» (образец дизайнера).
-// f.values {b, a} — готовые строки (агент пишет сам, с разметкой); иначе — из props.
-// Значения — в ячейке под ссылкой «Сайт»/«Макет», каждое с новой строки (образец дизайнера, COURSES-2092):
-// «На 768 px: ширина 720 px» / «Отступ слева 24 px». Цветом — только расходящееся значение (последнее число строки):
-// на сайте красным, в макете зелёным; совпадающее — просто жирным. Разметка [[ok:]]/[[bad:]]/[[b:]] агента важнее.
+// short задан (даже пустой) — он и есть текст. Не задан: при таблице значений текста нет (числа уже в таблице),
+// без таблицы — первое предложение why.
+const shortOf=f=>f.short!=null?String(f.short):hasValTable(f)?'':String(f.why||'').split(/(?<=[.!?])\s+/)[0];
+// f.values {b, a} — готовые строки (агент пишет сам, с разметкой); иначе — из props. Строки разделяются переносом или
+// «, » перед заглавной; каждая строка — одно свойство: «Подпись [[ok:значение]]». Цветом — только расходящееся значение
+// (последнее число строки): на сайте красным, в макете зелёным; совпадающее — просто жирным. Разметка агента важнее.
 const LASTNUM=/(-?\d+(?:[.,]\d+)?(?:\s?(?:px|%|pt))?)(?!.*\d)/;
 function markPair(b,a){
   if(/\[\[/.test(b+a))return [b,a];
@@ -918,6 +955,36 @@ function valCells(f){
 }
 // совместимость: одна строка таблицы из всех значений
 const valRows=f=>{const c=valCells(f);return c.b.length||c.a.length?[[c.b.join(', '),c.a.join(', ')]]:[]};
+// Таблица «Должно быть | Сейчас» (решение дизайнера 2026-12-23): строка на свойство. Подпись свойства — текст до
+// первого значения [[…]]; общая у макета и сайта — выносится в первую колонку и не повторяется. Разные подписи —
+// строки целиком; разное число строк — все значения стороны в одной ячейке. Заголовки колонок — ссылки на макет и сайт.
+const HDR={a:L.a==='Макет'?'Должно быть':L.a,b:L.b==='Сайт'?'Сейчас':L.b};
+function splitLV(t){t=String(t);const i=t.indexOf('[[');return i>0?[t.slice(0,i).trim().replace(/[:\s]+$/,''),t.slice(i).trim()]:['',t]}
+function valTable(f){
+  const c=valCells(f);if(!c.a.length&&!c.b.length)return null;
+  if(c.a.length!==c.b.length)return {labels:false,rows:[{label:'',a:c.a,b:c.b}]};
+  const rows=c.a.map((a,i)=>{const [la,va]=splitLV(a),[lb,vb]=splitLV(c.b[i]);return la&&la.toLowerCase()===lb.toLowerCase()?{label:capF(la),a:[va],b:[vb]}:{label:'',a:[a],b:[c.b[i]]}});
+  return {labels:rows.some(r=>r.label),rows};
+}
+const hasValTable=f=>!textOnlyReport(f)&&!siteOnly(f,f.evidence?.[0])&&!!valTable(f);
+function valTableHTML(f,au,bu,cell=''){
+  const t=valTable(f);if(!t)return'';
+  const lk=(u,x)=>u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x)}</a>`:esc(x),td=x=>`<td ${cell}>${x}</td>`,th=x=>`<th ${cell}>${x}</th>`;
+  return `<table class="vals" style="border-collapse:collapse"><tr>${t.labels?th(''):''}${th(lk(au,HDR.a))}${th(lk(bu,HDR.b))}</tr>${t.rows.map(r=>`<tr>${t.labels?td(esc(r.label)):''}${td(r.a.map(mHTML).join('<br>'))}${td(r.b.map(mHTML).join('<br>'))}</tr>`).join('')}</table>`;
+}
+function valTableWiki(f,au,bu){
+  const t=valTable(f);if(!t)return'';
+  const lk=(u,x)=>u?`[${x}|${u}]`:x,j=l=>l.map(mWiki).join(' \\\\ ')||' ';
+  return `||${t.labels?' ||':''}${lk(au,HDR.a)}||${lk(bu,HDR.b)}||\n`+t.rows.map(r=>`|${t.labels?(r.label||' ')+'|':''}${j(r.a)}|${j(r.b)}|`).join('\n');
+}
+function valTableMD(f,au,bu){
+  const t=valTable(f);if(!t)return'';
+  const lk=(u,x)=>u?`[${x}](${u})`:x,j=l=>l.map(x=>mdEsc(mMD(x))).join('<br>');
+  return `|${t.labels?' |':''} ${lk(au,HDR.a)} | ${lk(bu,HDR.b)} |\n|${t.labels?'---|':''}---|---|\n`+t.rows.map(r=>`|${t.labels?` ${mdEsc(r.label)} |`:''} ${j(r.a)} | ${j(r.b)} |`).join('\n')+'\n';
+}
+// «Что исправить» — только когда CSS нет: иначе он пересказывает код
+const fixOf=f=>f.fix&&!cssOf(f)?f.fix:'';
+const fixLabel=f=>f.kind==='bug'?'Что исправить':'Предложение';
 const selOf=f=>f.evidence?.[0]?.dev?.b?.sel||f.evidence?.[0]?.dev?.a?.sel;
 // в блок CSS — только настоящие CSS-свойства («width (иконка)» — не CSS)
 const cssOf=f=>{const real=(f.css||[]).filter(c=>/^-?[a-z][a-z-]*$/.test(c.prop||''));return real.length?`${f.selector||selOf(f)||''} {\n${real.map(c=>`  ${c.prop}: ${c.a}; /* ${L.b}: ${c.b} */`).join('\n')}\n}`:''};
@@ -937,8 +1004,9 @@ function jiraTextOf(f,lvl='h1',num=''){
   const cell=(u,t,lines)=>[u?`[${t}|${u}]`:t,...lines.map(mWiki)].join(' \\\\ ');
   const cl=compLine(f,'wiki');
   const showWhere=!(cssOf(f));
-  if (siteOnly(f,ev)) return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n${cell(bu,L.b,c.b)}\nМакета состояния нет.${improvementStatus(f)}${sel?`\n\n*Где:* {{${sel}}}`:''}${note&&note!==shortOf(f)?`\n\nРешение дизайнера: ${note}`:''}${devLinesWiki(f)}`;
-  return `${lvl}. ${num}${mPlain(f.title)}\n${mWiki(shortOf(f))}\n\n|${cell(bu,L.b,c.b)}|${cell(au,L.a,cl?[...c.a,cl]:c.a)}|${sel&&showWhere?`\n\n*Где:* {{${sel}}}`:''}${devLinesWiki(f)}${note?`\n\n${note}`:''}`;
+  if (siteOnly(f,ev)) return `${lvl}. ${num}${mPlain(f.title)}${shortOf(f)?'\n'+mWiki(shortOf(f)):''}\n\n${cell(bu,L.b,c.b)}\nМакета состояния нет.${improvementStatus(f)}${fixOf(f)?`\n\n*${fixLabel(f)}:* ${mWiki(fixOf(f))}`:''}${sel?`\n\n*Где:* {{${sel}}}`:''}${note&&note!==shortOf(f)?`\n\nРешение дизайнера: ${note}`:''}${devLinesWiki(f)}`;
+  const sh=shortOf(f),fx=fixOf(f),lw=(u,t)=>u?`[${t}|${u}]`:t;
+  return `${lvl}. ${num}${mPlain(f.title)}${sh?'\n'+mWiki(sh):''}\n\n${valTableWiki(f,au,bu)||lw(au,HDR.a)+' · '+lw(bu,HDR.b)}${cl?'\n'+cl:''}${fx?`\n\n*${fixLabel(f)}:* ${mWiki(fx)}`:''}${sel&&showWhere?`\n\n*Где:* {{${sel}}}`:''}${devLinesWiki(f)}${note?`\n\n${note}`:''}`;
 }
 const jiraTextMissed=it=>`h3. ${it.title}\n${it.desc||''}${it.site?`\n*${L.b}:* ${it.site}`:''}${it.figma?`\n*${L.a}:* ${it.figma}`:''}`;
 // картинки: кадр как в отчёте (тот же вырез и пометки), нарисованный на canvas
@@ -956,18 +1024,18 @@ async function cropCanvas(k,box,W,H,maxW=640,side){
     if(st.fill!=='none'){g.fillStyle=st.fill;g.fillRect(...r)}g.lineWidth=2;g.strokeStyle=st.stroke;if(st.dash)g.setLineDash(st.dash.split(' ').map(Number));g.strokeRect(...r);g.restore()}
   return c;
 }
-// Кадр «сайт | макет» одной картинкой: слева сайт, справа макет, подписи — только снизу («Сайт · 1024 px», «Макет»)
+// Кадр «макет | сайт» одной картинкой, как колонки «Должно быть | Сейчас»: слева макет, справа сайт; подписи снизу
 async function evidenceShots(f,i){
   const ev=f.evidence[i],wi=shotInfo(ev.shot),b=cropBoxes(ev);
   if (siteOnly(f,ev)) { const site=await cropCanvas(wi.bImg,b.p,b.W,b.H,640,'b'); return {ev,wi,site,fig:null,both:site,sCap:L.b,fCap:'Макета состояния нет'}; }
   const site=await cropCanvas(wi.bImg,b.p,b.W,b.H,640,'b'),fig=await cropCanvas(wi.aImg,b.f,b.W,b.H,640,'a');
   const cap=30,gap=12,h=Math.max(site.height,fig.height),c=document.createElement('canvas');c.width=site.width+fig.width+gap;c.height=h+cap;
-  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(site,0,0);g.drawImage(fig,site.width+gap,0);
-  g.fillStyle='#cfd4da';g.fillRect(site.width+gap/2,0,1,h);g.fillRect(0,h+4,site.width,1);g.fillRect(site.width+gap,h+4,fig.width,1);
-  g.fillStyle='#454a54';g.font='500 12px "Segoe UI",system-ui,sans-serif';g.fillText(`${L.b} · ${shotLabel(wi)}`,4,h+22);g.fillText(L.a,site.width+gap+4,h+22);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(fig,0,0);g.drawImage(site,fig.width+gap,0);
+  g.fillStyle='#cfd4da';g.fillRect(fig.width+gap/2,0,1,h);g.fillRect(0,h+4,fig.width,1);g.fillRect(fig.width+gap,h+4,site.width,1);
+  g.fillStyle='#454a54';g.font='500 12px "Segoe UI",system-ui,sans-serif';g.fillText(L.a,4,h+22);g.fillText(`${L.b} · ${shotLabel(wi)}`,fig.width+gap+4,h+22);
   return {ev,wi,site,fig,both:c,sCap:`${L.b} · ${shotLabel(wi)}`,fCap:L.a};
 }
-// Картинка находки для задачи — одна пара «сайт | макет» (выбранный в карточке кадр): как в таблице задачи
+// Картинка находки для задачи — одна пара «макет | сайт» (выбранный в карточке кадр): как в таблице задачи
 async function findingPNG(f){
   const rs=[];try{rs.push(await evidenceShots(f,state.ev[f.id]??0))}catch{}
   const gap=16,c=document.createElement('canvas');c.width=Math.max(...rs.map(r=>r.both.width));c.height=rs.reduce((n,r)=>n+r.both.height,0)+gap*(rs.length-1);
@@ -988,8 +1056,10 @@ function jiraHTMLOf(f,imgs,lvl='h1',num=''){
   const lk=(u,t)=>u?`<a href="${esc(u)}">${esc(t)}</a>`:esc(t);
   const td=(u,t,lines,extra)=>`<td ${cell}>${[lk(u,t),...lines.map(mHTML),...(extra?[extra]:[])].join('<br>')}</td>`;
   const css=cssOf(f);
-  if (siteOnly(f,ev)) return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p>${imgs?`<p><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></p>`:''}<p>${lk(bu,L.b)}${c.b.length?'<br>'+c.b.map(mHTML).join('<br>'):''}</p><p>Макета состояния нет.${improvementStatus(f)}</p>${sel?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${note&&note!==shortOf(f)?`<p><b>Решение дизайнера:</b> ${esc(note)}</p>`:''}${devLinesHTML(f)}`;
-  return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}><p>${mHTML(shortOf(f))}</p><table style="border-collapse:collapse">${imgs?`<tr><td ${cell}><img src="${imgs.site}"${imgs.sw?` width="${imgs.sw}"`:''}></td><td ${cell}><img src="${imgs.fig}"${imgs.fw?` width="${imgs.fw}"`:''}></td></tr>`:''}<tr>${td(bu,L.b,c.b)}${td(au,L.a,c.a,compLine(f,'html'))}</tr></table>${sel&&!(css)?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${devLinesHTML(f)}${note?`<p>${esc(note)}</p>`:''}`;
+  if (siteOnly(f,ev)) return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}>${shortOf(f)?`<p>${mHTML(shortOf(f))}</p>`:''}${imgs?`<p><img src="${imgs.site}" data-side="site"${imgs.sw?` width="${imgs.sw}"`:''}></p>`:''}<p>${lk(bu,L.b)}${c.b.length?'<br>'+c.b.map(mHTML).join('<br>'):''}</p><p>Макета состояния нет.${improvementStatus(f)}</p>${fixOf(f)?`<p><b>${fixLabel(f)}:</b> ${mHTML(fixOf(f))}</p>`:''}${sel?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${note&&note!==shortOf(f)?`<p><b>Решение дизайнера:</b> ${esc(note)}</p>`:''}${devLinesHTML(f)}`;
+  const sh=shortOf(f),fx=fixOf(f),cl=compLine(f,'html');
+  const pics=imgs?`<table data-rimgs style="border-collapse:collapse"><tr><td ${cell}><img src="${imgs.fig}" data-side="fig"${imgs.fw?` width="${imgs.fw}"`:''}></td><td ${cell}><img src="${imgs.site}" data-side="site"${imgs.sw?` width="${imgs.sw}"`:''}></td></tr></table>`:'';
+  return `<${lvl}>${esc(num+mPlain(f.title))}</${lvl}>${sh?`<p>${mHTML(sh)}</p>`:''}${pics}${valTableHTML(f,au,bu,cell)||`<p>${lk(au,HDR.a)} · ${lk(bu,HDR.b)}</p>`}${cl?`<p>${cl}</p>`:''}${fx?`<p><b>${fixLabel(f)}:</b> ${mHTML(fx)}</p>`:''}${sel&&!(css)?`<p><b>Где:</b> <code>${esc(sel)}</code></p>`:''}${devLinesHTML(f)}${note?`<p>${esc(note)}</p>`:''}`;
 }
 const jiraHTMLMissed=it=>`<h3>${esc(it.title)}</h3>${it.desc?`<p>${esc(it.desc)}</p>`:''}${it.site?`<p><b>${esc(L.b)}:</b> ${/^https?:/.test(it.site)?`<a href="${esc(it.site)}">${esc(it.site)}</a>`:esc(it.site)}</p>`:''}${it.figma?`<p><b>${esc(L.a)}:</b> <a href="${esc(it.figma)}">${esc(it.figma)}</a></p>`:''}`;
 async function copyRich(html,plain){try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);return true}catch{return false}}
@@ -1032,12 +1102,13 @@ async function mdReport(){
   let k=0;
   // каждая задача — как в Jira: заголовок, одно предложение, таблица «Сайт | Макет» (картинки, ссылки, значения), «Где:», CSS
   for(const f of list){
-    H(2,f.title);P(shortOf(f));
+    H(2,f.title);if(shortOf(f))P(shortOf(f));
     if(textOnlyReport(f)){if(f.fix)P(f.fix);if(decisions[f.id]?.note)P(decisions[f.id].note);html.push(jiraHTMLOf(f));k++;continue}
     const ev=evOfF(f),bu=bUrl(ev),au=aUrl(ev),base=`img/${String(f.id).replace(/[^\w-]+/g,'_')}`;let r=null;
     try{r=await evidenceShots(f,state.ev[f.id]??0);files.push({name:base+'-site.png',canvas:r.site});if(r.fig)files.push({name:base+'-mockup.png',canvas:r.fig})}catch{}
     const vc=valCells(f),cmd=compLine(f,'md'),mc=(u,t,lines,extra)=>[u?`[${t}](${u})`:t,...lines.map(x=>mdEsc(mMD(x))),...(extra?[mdEsc(extra)]:[])].join('<br>');
-    md.push(r&&!r.fig?`![](${base}-site.png)\n\n${mc(bu,L.b,vc.b)}\n\nМакета состояния нет.${improvementStatus(f)}\n`:r?`| ![](${base}-site.png) | ![](${base}-mockup.png) |\n|---|---|\n| ${mc(bu,L.b,vc.b)} | ${mc(au,L.a,vc.a,cmd)} |\n`:`| ${mc(bu,L.b,vc.b)} | ${mc(au,L.a,vc.a,cmd)} |\n|---|---|\n`);
+    const vt=valTableMD(f,au,bu)||`${au?`[${HDR.a}](${au})`:HDR.a} · ${bu?`[${HDR.b}](${bu})`:HDR.b}\n`,fx=fixOf(f);
+    md.push((r&&!r.fig?`![](${base}-site.png)\n\n${mc(bu,L.b,vc.b)}\n\nМакета состояния нет.${improvementStatus(f)}\n`:(r?`| ![](${base}-mockup.png) | ![](${base}-site.png) |\n|---|---|\n\n`:'')+vt+(cmd?`\n${cmd}\n`:''))+(fx?`\n**${fixLabel(f)}:** ${mMD(fx)}\n`:''));
     html.push(jiraHTMLOf(f));
     const css=cssOf(f),w=whereOf(f),ch=changesOf(f);if(w.sel&&!(css))P(`**Где:** \`${w.sel}\``);if(ch.length)P(`**Что поменять:** ${ch.map(c=>`\`${c.prop}\`: ${c.from} → **${c.to}**`).join('; ')}`);
     if(css){md.push('```css\n'+css+'\n```\n');html.push(`<pre>${esc(css)}</pre>`)}
@@ -1097,7 +1168,7 @@ const reportList=()=>{
     return {...base,area:{fixed:'Исправлено',mockup:'Правки в макет',qa:'Замечания по механике'}[f.kind]||base.area,short:[status,label?'Решение: '+label:'Не подтверждено дизайнером',shortOf(base)].filter(Boolean).join(' · ')};
   }),false);
 };
-const reportHTML=(f,lvl,num)=>{let i=0;return jiraHTMLOf(f,{site:'',fig:''},lvl,num).replace(/<img src=""/g,()=>`<img data-rimgk="${f.id}:${i++===0?'site':'fig'}"`)};
+const reportHTML=(f,lvl,num)=>jiraHTMLOf(f,{site:'',fig:''},lvl,num).replace(/<img src="" data-side="(\w+)"/g,(_,side)=>`<img data-rimgk="${f.id}:${side}"`);
 function reviewPrompt(){return !DEVELOPER_REPORT&&!reviewFull()&&!state.reviewPromptDismissed?`<aside class="report-warning" data-review-prompt><b>Вся область этого ревью просмотрена?</b><p>Подтвердите, что проверили все относящиеся к задаче блоки и состояния. Это не подтверждает находки автоматически.</p><button class="btn" data-review-confirm="yes">Да, всё просмотрено</button> <button class="btn" data-review-confirm="later">Ещё не всё</button></aside>`:''}
 document.addEventListener('click',e=>{const button=e.target.closest('[data-review-confirm]');if(!button)return;const full=button.dataset.reviewConfirm==='yes';decisions.__review={full,at:new Date().toISOString(),contentRevision:DATA.meta.contentRevision};state.reviewPromptDismissed=!full;persist();summary();reportView()});
 function sharedReportControls(){
@@ -1140,12 +1211,13 @@ async function downloadReport(view){
   copy.querySelectorAll('.rbar,.ract,[data-review-prompt],[data-review-handoff],.empty').forEach(el=>el.remove());
   for(const card of copy.querySelectorAll('[data-rcard]')){
     const f=DATA.findings.find(item=>item.id===card.dataset.rcard);
-    card.querySelectorAll('[data-rimgk]').forEach(img=>(img.closest('tr')||img.closest('p')||img).remove());
-    const sourceRow=f?.evidence?.length&&!textOnlyReport(f)?card.querySelector('table tr:last-child'):null;
-    const singleSource=!sourceRow&&f?.evidence?.length&&!textOnlyReport(f)?Array.from(card.querySelectorAll('p')).find(p=>p.firstChild?.textContent===L.b):null;
-    const sourceCells=sourceRow?Array.from(sourceRow.cells):singleSource?[singleSource]:[];
+    // картинки → сравнение с переключателем; таблица «Должно быть | Сейчас» остаётся как есть
+    const picTable=card.querySelector('table[data-rimgs]');
+    card.querySelectorAll('[data-rimgk]').forEach(img=>{if(!img.closest('table[data-rimgs]'))(img.closest('p')||img).remove()});
+    const singleSource=!picTable&&f?.evidence?.length&&!textOnlyReport(f)?Array.from(card.querySelectorAll('p')).find(p=>p.firstChild?.textContent===L.b):null;
+    const sourceCells=singleSource?[singleSource]:[];
     const anchor=document.createComment('comparison');
-    const previous=sourceRow?.closest('table')||singleSource;
+    const previous=picTable||singleSource;
     if(previous){previous.before(anchor);previous.remove()}else card.append(anchor);
     for(const [index,ev] of (f?.evidence||[]).entries()){
       const shot=await evidenceShots(f,index);
@@ -1195,7 +1267,7 @@ async function reportView(){
     <div class="ract"><button class="btn primary" id="rAll">Скопировать всё</button><button class="btn" id="rHtml" disabled>Скачать единый HTML</button><span class="saved" id="rState"></span></div>
     <p class="hint">Выделите задачу мышью и скопируйте — или «Копировать текст». Jira не берёт картинки из вставленного текста: кликните по картинке — она скопируется, вставьте её в ячейку таблицы (Ctrl+V).</p></div>`+
     groupsOf(list).map(({area,items})=>(area?`<h2 class="rarea">${esc(area)}</h2>`:'')+items.map((f,i)=>`<article class="rcard" data-rcard="${f.id}">${reportHTML(f,area?'h2':'h1',area?`${i+1}. `:'')}
-      <div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button>${textOnlyReport(f)?'':`<button class="btn mini" data-rpair="${f.id}">Копировать картинку${!siteOnly(f,evOfF(f))?' «сайт | макет»':''}</button>`}<span class="saved" data-rstate="${f.id}"></span></div></article>`).join('')).join('')+
+      <div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button>${textOnlyReport(f)?'':`<button class="btn mini" data-rpair="${f.id}">Копировать картинку${!siteOnly(f,evOfF(f))?' «макет | сайт»':''}</button>`}<span class="saved" data-rstate="${f.id}"></span></div></article>`).join('')).join('')+
     (reportQA().length?`<h2 class="rarea">Замечания по механике (для тестирования)</h2>`+reportQA().map((f,i)=>`<article class="rcard" data-rcard="${f.id}">${jiraHTMLOf(f,null,'h2',`${i+1}. `)}<div class="ract"><button class="btn mini" data-rtext="${f.id}">Копировать текст</button><span class="saved" data-rstate="${f.id}"></span></div></article>`).join(''):'')+
     (!DEVELOPER_REPORT&&others().length?`<h2 class="rarea">Вне этой проверки (другой функционал)</h2><p class="hint">Не по задаче этого ревью — в «Скопировать всё» не входят; при желании заведите отдельно (вкладка «Другой функционал»).</p><ul>`+others().map(f=>`<li>${esc(f.title)}${decisions[f.id]?.note?` — <span class="muted">${esc(decisions[f.id].note)}</span>`:''}</li>`).join('')+'</ul>':'')+
     missed.map(it=>`<article class="rcard">${jiraHTMLMissed(it)}${(it.images||[]).map(u=>`<p><img src="${u}" class="rimg" data-rimgurl="1"></p>`).join('')}</article>`).join('')+
@@ -1214,7 +1286,7 @@ document.addEventListener('click',async e=>{
   if(im){const c=RIMG[im.dataset.rimgk];let ok;if(c)ok=await copyPNG(c);else{const i=new Image();i.src=im.src;await i.decode();const cv=document.createElement('canvas');cv.width=i.width;cv.height=i.height;cv.getContext('2d').drawImage(i,0,0);ok=await copyPNG(cv)}
     const st=im.closest('.rcard')?.querySelector('[data-rstate]');if(st)st.textContent=ok?`Картинка «${im.alt||'скриншот'}» скопирована → Ctrl+V в ячейку таблицы`:'Браузер не дал доступ к буферу';return}
   const t=e.target.closest('[data-rtext]');if(t){const f=reportList().find(x=>x.id===t.dataset.rtext)||DATA.findings.find(x=>x.id===t.dataset.rtext);const st=document.querySelector(`[data-rstate="${f.id}"]`);st.textContent=await copyRich(jiraHTMLOf(f),jiraTextOf(f))?'Текст скопирован → Ctrl+V в задаче; картинки — кликом по ним':'Браузер не дал доступ к буферу';return}
-  const pr=e.target.closest('[data-rpair]');if(pr){const c=RIMG[pr.dataset.rpair+':pair'];const st=document.querySelector(`[data-rstate="${pr.dataset.rpair}"]`);st.textContent=c&&await copyPNG(c)?'Картинка «сайт | макет» скопирована → Ctrl+V':'Картинка ещё готовится или нет доступа к буферу'}
+  const pr=e.target.closest('[data-rpair]');if(pr){const c=RIMG[pr.dataset.rpair+':pair'];const st=document.querySelector(`[data-rstate="${pr.dataset.rpair}"]`);st.textContent=c&&await copyPNG(c)?'Картинка «макет | сайт» скопирована → Ctrl+V':'Картинка ещё готовится или нет доступа к буферу'}
 });
 // Правки в макет — для дизайнера: что поправить в самом макете, со ссылками прямо на слои
 $('#jiraBtn').onclick=()=>{
@@ -1259,7 +1331,7 @@ document.addEventListener('keydown',e=>{
 if(state.tab==='scope')state.tab='extra';
 if(state.tab==='match'&&!DATA.matches.length)state.tab='bugs';
 header();tabs();render();
-if(SRV)autoSaveState(savedLabel(SRV.savedAt));else autoSaveState('Без записи в файл');
+if(SRV)autoSaveState(savedLabel(SRV.savedAt));else{autoSaveState('Решения — только в этом браузере');offlineBar()}
 </script>
 </body>
 </html>
